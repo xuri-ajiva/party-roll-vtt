@@ -5,7 +5,8 @@ import { apply as applyAs, newGame, start, canStart, wishes, target, total, at, 
 
 const seq = vals => { let i = 0; return () => vals[i++ % vals.length]; };
 // Spieler A gehört Gerät "uA" und so weiter. Ohne Angabe handelt das passende Gerät.
-const apply = (g, op, rand, by = `u${op?.p ?? op?.to?.p ?? op?.from?.[0] ?? 'A'}`, online) => applyAs(g, op, { by, rand, online });
+const ALL = new Set(['uA', 'uB', 'uC', 'uD', 'uE', 'uF', 'x', 'y', 'z']);
+const apply = (g, op, rand, by = `u${op?.p ?? 'A'}`, online = ALL) => applyAs(g, op, { by, rand, online });
 const card = { name: '', klasse: '', targets: Array(6).fill('10') };
 const table = n => {
   const g = newGame();
@@ -120,18 +121,42 @@ test('Lobby: beitreten, bereit, gehen, starten', () => {
   assert.deepEqual([g.phase, g.players.length, canStart(g)], ['lobby', 3, false]);
 });
 
-test('Karten gehören ihrem Gerät', () => {
+test('Würfel verschiebt jeder, Karten füllt ihr Spieler aus', () => {
   const g = rolled(3), die = pool(g)[0], as = (by, op, online) => apply(g, op, () => 1, by, online);
   const pick = { t: 'move', id: die.id, from: 'pool', to: { p: 'A', r: 0, c: 2 } };
-  assert.throws(() => as('uB', pick), Refused);
+  assert.throws(() => as('fremd', pick), Refused);
   assert.throws(() => as('fremd', { t: 'next' }), Refused, 'Zuschauer ändern nichts');
-  as('uA', pick);
+  as('uB', pick); // B legt für A
   const swap = { t: 'move', id: at(g, 'B', 0, 0).id, from: 'B00', to: { p: 'A', r: 0, c: 2 } };
-  assert.throws(() => as('uC', swap), Refused);
-  as('uA', swap); // tauschen darf jeder der beiden
+  as('uC', swap); // C tauscht zwischen A und B
+  assert.equal(at(g, 'A', 0, 2).id, swap.id);
+  const name = { t: 'text', p: 'B', field: 'name', value: 'Neu' };
+  assert.throws(() => as('uA', name), Refused);
+  as('uA', name, new Set(['uA'])); // B ist offline
+  assert.equal(g.info.B.name, 'Neu');
   assert.throws(() => as('neu', { t: 'claim', p: 'B' }, new Set(['uB'])), Refused);
   as('neu', { t: 'claim', p: 'B' }, new Set(['uA']));
   assert.equal(g.info.B.owner, 'neu');
+});
+
+test('Neu würfeln vor dem ersten gewählten Würfel', () => {
+  const g = rolled(3, () => 1), others = g.pieces.filter(d => d.id[0] === 'w' && d.id[1] !== 'B').map(d => d.id).sort();
+  assert.throws(() => apply(g, { t: 'reroll', p: 'B' }, () => 6, 'uA'), Refused, 'nur für sich');
+  apply(g, { t: 'reroll', p: 'B' }, () => 6);
+  const dice = g.pieces.filter(d => d.id[0] === 'w');
+  assert.equal(dice.length, 39);
+  assert.equal(new Set(g.pieces.map(d => d.id)).size, g.pieces.length);
+  assert.deepEqual(dice.filter(d => d.id[1] !== 'B').map(d => d.id).sort(), others);
+  assert.equal(locked(g).length, 3);
+  assert.ok(locked(g).every(d => d.v === 1));
+  assert.deepEqual(g.info.B.roll, [0, 0, 0, 0, 0, 13]);
+  assert.equal(new Set(dice.map(d => `${d.v}/${d.i}`)).size, 39, 'kein Platz doppelt');
+  move(g, pool(g)[0], target(g));
+  assert.throws(() => apply(g, { t: 'reroll', p: 'B' }, () => 6), Refused);
+  const h = table(2);
+  apply(h, { t: 'roll', p: 'A' }, () => 2);
+  apply(h, { t: 'reroll', p: 'A' }, () => 3); // B fehlt noch, also ist nichts gesperrt
+  assert.equal(locked(h).length, 0);
 });
 
 test('ungültige Züge werden abgelehnt und ändern nichts', () => {

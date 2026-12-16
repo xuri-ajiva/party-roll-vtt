@@ -65,7 +65,7 @@ function deal(g) {
   g.pieces = coins(g.n);
   Object.assign(g, { step: 0, done: false });
   g.turn = firstTurn(g);
-  for (const i of Object.values(g.info)) Object.assign(i, { roll: null, swaps: [false, false] });
+  for (const i of Object.values(g.info)) Object.assign(i, { roll: null, rerolls: 0, swaps: [false, false] });
 }
 export const locKey = d => (d.p ? `${d.p}${d.r}${d.c}` : 'pool');
 export const at = (g, p, r, c) => g.pieces.find(d => d.p === p && d.r === r && d.c === c);
@@ -180,20 +180,37 @@ function lockWorst(g) {
   const worst = g.pieces.filter(d => !d.p).sort((a, b) => a.v - b.v || a.i - b.i).slice(0, g.n);
   for (const d of worst) d.locked = true;
 }
+function rollDice(g, p, rand) {
+  const info = g.info[p];
+  info.roll = [0, 0, 0, 0, 0, 0];
+  for (let k = 0; k < DICE_PER_PLAYER; k++) {
+    const v = rand();
+    info.roll[v - 1]++;
+    const d = { id: `w${p}${k}${info.rerolls ? `n${info.rerolls}` : ''}`, v }; // neuer Wurf, neue Würfel
+    g.pieces.push(d);
+    toPool(g, d);
+  }
+  if (!waiting(g).length) lockWorst(g);
+}
+// Neu würfeln geht nur, solange noch niemand einen Würfel gewählt hat
+export const canReroll = (g, p) => !!g.info[p]?.roll && !g.pieces.some(d => d.p && !d.coin);
 const swap = (a, i, j) => { [a[i], a[j]] = [a[j], a[i]]; };
 
 const card = (g, p) => (g.players.includes(p) ? g.info[p] : refuse('Unbekannter Spieler.'));
+// Eine Karte ausfüllen und für sie würfeln darf ihr Spieler. Ist er offline, darf es jeder am Tisch.
+export const mayEdit = (i, by, online) => i.owner === by || !online.has(i.owner);
+const edit = (g, p, { by, online }) => (mayEdit(card(g, p), by, online) ? g.info[p] : refuse(`Karte ${p} füllt ihr Spieler selbst aus.`));
 const own = (g, p, by) => (card(g, p).owner === by ? g.info[p] : refuse(`Karte ${p} gehört jemand anderem.`));
 const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : refuse('Ungültige Eingabe.'));
 const setTargets = (i, list) => { i.targets = Array.from({ length: 6 }, (_, r) => text(list?.[r], 8)); };
 
 const ANYTIME = {
-  text(g, { p, field, value }, { by }) {
+  text(g, { p, field, value }, ctx) {
     if (!['name', 'klasse'].includes(field)) refuse('Ungültige Eingabe.');
-    own(g, p, by)[field] = text(value, 24);
+    edit(g, p, ctx)[field] = text(value, 24);
   },
-  target(g, { p, r, value }, { by }) { own(g, p, by).targets[int(r, 0, 5)] = text(value, 8); },
-  // Verwaiste Karten darf jeder übernehmen, zum Beispiel nach einem Gerätewechsel
+  target(g, { p, r, value }, ctx) { edit(g, p, ctx).targets[int(r, 0, 5)] = text(value, 8); },
+  // Verwaiste Karten lassen sich ganz übernehmen, zum Beispiel nach einem Gerätewechsel
   claim(g, { p }, { by, online }) {
     const i = card(g, p);
     if (i.owner && i.owner !== by && online.has(i.owner)) refuse('Dieser Spieler ist gerade online.');
@@ -219,25 +236,26 @@ const LOBBY = {
   ready(g, { p, value }, { by }) { own(g, p, by).ready = value === true; },
 };
 const PLAY = {
-  roll(g, { p }, { by, rand }) {
-    const info = own(g, p, by);
+  roll(g, { p }, ctx) {
+    const info = edit(g, p, ctx);
     if (info.roll) refuse(`Spieler ${p} hat schon gewürfelt.`);
-    info.roll = [0, 0, 0, 0, 0, 0];
-    for (let k = 0; k < DICE_PER_PLAYER; k++) {
-      const v = rand();
-      info.roll[v - 1]++;
-      const d = { id: `w${p}${k}`, v };
-      g.pieces.push(d);
-      toPool(g, d);
-    }
-    if (!waiting(g).length) lockWorst(g);
+    rollDice(g, p, ctx.rand);
   },
-  move(g, { id, from, to }, { by }) {
+  reroll(g, { p }, ctx) {
+    const info = edit(g, p, ctx);
+    if (!canReroll(g, p)) refuse('Neu würfeln geht nur, bevor der erste Würfel gewählt ist.');
+    info.rerolls = (info.rerolls ?? 0) + 1;
+    g.pieces = g.pieces.filter(d => d.coin || d.id[1] !== p);
+    const rest = g.pieces.filter(d => !d.coin);
+    for (const d of rest) { delete d.locked; delete d.i; } // Lücken schließen, gesperrt wird neu
+    for (const d of rest) toPool(g, d);
+    rollDice(g, p, ctx.rand);
+  },
+  // Würfel verschieben und tauschen darf jeder am Tisch überall, darauf einigt sich die Runde
+  move(g, { id, from, to }) {
     const d = g.pieces.find(e => e.id === id) ?? refuse('Dieser Würfel ist nicht mehr da.');
     if (d.locked) refuse('Dieser Würfel ist gesperrt.');
     if (locKey(d) !== from) refuse('Der Würfel wurde gerade schon bewegt.');
-    // Aus dem Pool nur auf den eigenen Bogen, zwischen Bögen muss einer davon der eigene sein
-    if (![d.p, to?.p].some(p => g.players.includes(p) && g.info[p].owner === by)) refuse('Das ist nicht dein Bogen.');
     if (to === 'pool') {
       if (d.coin) refuse('Startziffern bleiben auf den Bögen.');
       if (d.p) toPool(g, d);
@@ -269,8 +287,8 @@ const PLAY = {
   turn(g, { to }) { g.turn = int(to, 0, g.n - 1); g.done = false; },
   next: advance,
   prev: back,
-  swapMark(g, { p, i }, { by }) {
-    const s = own(g, p, by).swaps;
+  swapMark(g, { p, i }) {
+    const s = card(g, p).swaps;
     s[int(i, 0, 1)] = !s[i];
   },
   reset: deal,

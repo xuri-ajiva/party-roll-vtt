@@ -53,8 +53,12 @@ async function open() {
   connect();
 }
 function onState(game) {
-  const fresh = !g || g.phase !== game.phase || g.n !== game.n;
+  const fresh = !g || g.phase !== game.phase || g.n !== game.n, old = g;
   g = game;
+  if (!fresh && g.phase === 'play') for (const p of g.players) {
+    const a = old.info[p], b = g.info[p];
+    if (a.roll && b.roll && b.rerolls > (a.rerolls ?? 0)) toast(`${nameOf(p)} hat neu gewürfelt: ${G.luck([a.roll]).sum} → ${G.luck([b.roll]).sum}`);
+  }
   if (g.phase === 'lobby') {
     sel = held = null;
     show('lobby');
@@ -62,6 +66,7 @@ function onState(game) {
   }
   if (fresh) {
     sel = held = null;
+    setCountdown(0);
     build(g.n);
     show('game');
     fit();
@@ -144,6 +149,8 @@ function build(n) {
     f.roll = add('button', 'roll primary', s.x + .2, s.y + 1.22, { textContent: '13W6 würfeln', ariaLabel: `13W6 würfeln für Spieler ${p}` });
     f.roll.onclick = () => { f.roll.disabled = true; act({ t: 'roll', p }).then(() => { f.roll.disabled = false; }); };
     f.rolled = add('p', 'rolled', s.x + .2, s.y + 1.26);
+    f.reroll = add('button', 'reroll', s.x + 2.15, s.y + 1.12, { textContent: 'Neu würfeln', ariaLabel: `Neu würfeln für Spieler ${p}` });
+    f.reroll.onclick = () => askReroll(p);
     f.grand = add('p', 'grand', s.x + 3.9, s.y + 1.06);
     f.luck = luckBox('luck', 2, 16);
     f.targets = []; f.hints = [];
@@ -251,17 +258,18 @@ function render(first) {
     setText(f.name, i.name);
     setText(f.klasse, i.klasse);
     els.get(`p:${p}`).querySelector('span').textContent = nameOf(p);
-    const own = owns(p);
-    f.frame.hidden = !own;
+    const own = g.players.some(owns) && G.mayEdit(i, you, online);
+    f.frame.hidden = !owns(p);
     for (const e of [f.name, f.klasse, ...f.targets]) { e.readOnly = !own; e.tabIndex = own ? 0 : -1; }
-    for (const m of f.marks) m.disabled = !own;
+    for (const m of f.marks) m.disabled = !g.players.some(owns);
     f.roll.hidden = !!i.roll || !own;
     f.rolled.hidden = !i.roll && own;
-    if (!i.roll) f.rolled.textContent = online.has(i.owner) ? 'würfelt noch' : 'offline';
+    f.reroll.hidden = !own || !G.canReroll(g, p);
+    if (!i.roll) f.rolled.textContent = online.has(i.owner) ? 'würfelt noch' : 'Offline';
     if (i.roll) f.rolled.replaceChildren(...i.roll.map((c, k) => Object.assign(document.createElement('span'), { textContent: `${c}×${k + 1}` })));
     showGrand(f.grand, p);
     f.targets.forEach((e, r) => { setText(e, i.targets[r]); showHint(f.hints[r], G.compare(g, p, r)); });
-    showLuck(f.luck, i.roll && G.luck([i.roll]), 'Wurf');
+    showLuck(f.luck, i.roll && G.luck([i.roll]), i.rerolls ? `${i.rerolls + 1}. Wurf` : 'Wurf');
     place(f.luck, 2 + 3 * g.players.indexOf(p), 16);
     f.marks.forEach((m, k) => { m.classList.toggle('used', i.swaps[k]); m.setAttribute('aria-pressed', i.swaps[k]); });
     f.sums.forEach((e, r) => {
@@ -307,11 +315,11 @@ function showStatus() {
   $('next').disabled = guest || g.done || !!w.length;
   $('prev').disabled = guest || !!w.length || (!g.done && !g.step && !g.turn);
 }
-// Wer ohne Karte zuschaut oder für jemanden einspringt, kann verwaiste Karten übernehmen
+// Für Offline-Spieler darf jeder ziehen. Wer ihre Karte behalten will, zum Beispiel an einem neuen Gerät, übernimmt sie.
 function showSeats() {
   const free = g.players.filter(p => !owns(p) && !online.has(g.info[p].owner)), guest = !g.players.some(owns);
   $('seats').hidden = !free.length && !guest;
-  $('seats').replaceChildren(guest ? (free.length ? 'Du schaust zu. Offline:' : 'Du schaust zu.') : 'Offline:', ...free.map(p => {
+  $('seats').replaceChildren(guest ? (free.length ? 'Du schaust zu. Offline:' : 'Du schaust zu.') : 'Offline, jeder kann für sie spielen:', ...free.map(p => {
     const e = make('button', '', `${nameOf(p)} übernehmen`);
     e.onclick = () => act({ t: 'claim', p });
     return e;
@@ -504,6 +512,13 @@ for (const b of document.querySelectorAll('.link')) b.onclick = () => (navigator
   .then(() => toast('Link kopiert. Schick ihn deiner Runde.'), () => prompt('Link für deine Runde:', location.href));
 $('reset').onclick = () => { $('confirm').returnValue = ''; $('confirm').showModal(); };
 $('confirm').onclose = () => { const t = $('confirm').returnValue; if (t === 'reset' || t === 'lobby') act({ t }); };
+function askReroll(p) {
+  const l = G.luck([g.info[p].roll]), d = $('confirmReroll');
+  $('rerollText').textContent = `${nameOf(p)} hat ${l.sum} gewürfelt (Glück ${l.pct} %). Alle 13 Würfel kommen weg und werden neu geworfen. Der neue Wurf zählt, auch wenn er schlechter ist.`;
+  d.returnValue = '';
+  d.onclose = () => { if (d.returnValue === 'reroll') act({ t: 'reroll', p }); };
+  d.showModal();
+}
 addEventListener('keydown', e => { if (e.key === 'Escape') select(null); });
 
 initLobby({ act });
