@@ -1,0 +1,13 @@
+{
+  "name": "party-roll",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Attributswerte für Rollenspiel-Charaktere gemeinsam auswürfeln",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node web/server.mjs",
+    "test": "node --test web/test.mjs"
+  }
+}

@@ -2,7 +2,7 @@
 // Einheit: 1 Rasterfeld. Alle Positionen passen zu img/tisch_N.svg.
 export const STATS = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
 export const ORDER = ['STR', 'CHA', 'DEX', 'WIS', 'CON', 'INT'];
-export const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+export const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 export const DICE_PER_PLAYER = 13;
 
 // ---------- Geometrie ----------
@@ -22,9 +22,11 @@ export const piecePos = (n, d) => {
   return { x: 2 + 3 * (d.v - 1) + (i % 3), y: 3 + (layer ? 4 - row : row) - layer * 0.09 };
 };
 export const cardPos = i => ({ x: 2 + 3 * i, y: 10 });
-export const playerPos = i => ({ x: 2 + 3 * i, y: 15 });
+// Ab 7 Spielern sind die Spielerkarten schmaler, damit alle in eine Reihe passen
+export const playerWidth = n => (n > 6 ? 2 : 3);
+export const playerPos = (n, i) => ({ x: 2 + playerWidth(n) * i, y: 15 });
 export const stepPos = s => (s < 6 ? { x: 3 + 3 * s, y: 9 } : { x: 3 + 3 * (11 - s), y: 12 });
-export const turnPos = i => ({ x: 3 + 3 * i, y: 14 });
+export const turnPos = (n, i) => ({ x: playerPos(n, i).x + (playerWidth(n) - 1) / 2, y: 14 });
 
 // Welches Ziel liegt unter dem Punkt? 'pool', {p, r, c} oder null
 export function hit(n, x, y) {

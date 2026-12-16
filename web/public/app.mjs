@@ -121,7 +121,7 @@ function luckBox(cls, x, y) { // Text und Balken: 0 % Pech, 50 % Durchschnitt, 1
 function showLuck(e, l, label) {
   e.hidden = !l;
   if (!l) return;
-  e.firstChild.textContent = `${label} ${l.sum}, Glück ${l.pct} %`;
+  e.firstChild.textContent = `${label} ${l.sum}, Glück\u00a0${l.pct}\u00a0%`;
   e.querySelector('i').style.width = l.pct + '%';
   e.title = `${l.dice} Würfel, Schnitt ${l.avg.toFixed(2).replace('.', ',')}. Besser als ${l.pct} % aller Würfe mit ${l.dice}W6.`;
 }
@@ -169,7 +169,9 @@ function build(n) {
     }
   }
   for (const s of G.STATS) piece(`c:${s}`, 'wert', `wert_${s}`, 2, 10, `Karte ${s}`);
-  for (const p of G.LETTERS.slice(0, n)) piece(`p:${p}`, 'spieler', `spieler_${p}`, 2, 15, `Spielerkarte ${p}`).append(document.createElement('span'));
+  const slim = G.playerWidth(n) < 3;
+  stage.classList.toggle('slim', slim);
+  for (const p of G.LETTERS.slice(0, n)) piece(`p:${p}`, 'spieler', `spieler_${p}${slim ? '_schmal' : ''}`, 2, 15, `Spielerkarte ${p}`).append(document.createElement('span'));
   ui.locks = {};
   for (const [what, x, y] of [['order', 5.6, 8.27], ['players', 4.5, 13.27]]) {
     const e = ui.locks[what] = add('button', 'lock', x, y);
@@ -187,9 +189,9 @@ const isDie = key => !key.includes(':');
 const dieOf = key => g.pieces.find(d => d.id === key);
 function home(key) { // Ruheposition eines Teils laut Zustand
   if (key === 'm:step') return G.stepPos(g.step);
-  if (key === 'm:turn') return G.turnPos(g.turn);
+  if (key === 'm:turn') return G.turnPos(g.n, g.turn);
   if (key.startsWith('c:')) return G.cardPos(g.order.indexOf(key.slice(2)));
-  if (key.startsWith('p:')) return G.playerPos(g.players.indexOf(key.slice(2)));
+  if (key.startsWith('p:')) return G.playerPos(g.n, g.players.indexOf(key.slice(2)));
   return G.piecePos(g.n, dieOf(key));
 }
 const HINT = {
@@ -273,7 +275,7 @@ function render(first) {
     showGrand(f.grand, p);
     f.targets.forEach((e, r) => { setText(e, i.targets[r]); showHint(f.hints[r], G.compare(g, p, r)); });
     showLuck(f.luck, i.roll && G.luck([i.roll]), i.rerolls ? `${i.rerolls + 1}. Wurf` : 'Wurf');
-    place(f.luck, 2 + 3 * g.players.indexOf(p), 16);
+    place(f.luck, G.playerPos(g.n, g.players.indexOf(p)).x, 16);
     f.marks.forEach((m, k) => { m.classList.toggle('used', i.swaps[k]); m.setAttribute('aria-pressed', i.swaps[k]); });
     f.sums.forEach((e, r) => {
       const { sum, full } = G.total(g, p, r), state = `${sum}|${full}`;
@@ -362,9 +364,9 @@ const nearest = (n, pos, x, y) => {
 function drop(key, x, y, cx, cy, grabbedFrom) {
   const index = (t, from, n, pos, extra) => { const to = nearest(n, pos, x, y); return to !== from && act({ t, to, ...extra }); };
   if (key === 'm:step') return index('step', g.step, 12, G.stepPos);
-  if (key === 'm:turn') return index('turn', g.turn, g.n, G.turnPos);
+  if (key === 'm:turn') return index('turn', g.turn, g.n, i => G.turnPos(g.n, i));
   if (key.startsWith('c:')) { const from = g.order.indexOf(key.slice(2)); return index('order', from, 6, G.cardPos, { from }); }
-  if (key.startsWith('p:')) { const from = g.players.indexOf(key.slice(2)); return index('players', from, g.n, G.playerPos, { from }); }
+  if (key.startsWith('p:')) { const from = g.players.indexOf(key.slice(2)); return index('players', from, g.n, i => G.playerPos(g.n, i), { from }); }
   const from = grabbedFrom ?? G.locKey(dieOf(key)), to = G.hit(g.n, cx, cy);
   return !!to && (to === 'pool' ? 'pool' : G.locKey(to)) !== from && act({ t: 'move', id: key, from, to });
 }

@@ -5,12 +5,12 @@ import { apply as applyAs, newGame, start, canStart, wishes, target, total, at, 
 
 const seq = vals => { let i = 0; return () => vals[i++ % vals.length]; };
 // Spieler A gehört Gerät "uA" und so weiter. Ohne Angabe handelt das passende Gerät.
-const ALL = new Set(['uA', 'uB', 'uC', 'uD', 'uE', 'uF', 'x', 'y', 'z']);
+const ALL = new Set(['uA', 'uB', 'uC', 'uD', 'uE', 'uF', 'uG', 'uH', 'x', 'y', 'z']);
 const apply = (g, op, rand, by = `u${op?.p ?? 'A'}`, online = ALL) => applyAs(g, op, { by, rand, online });
 const card = { name: '', klasse: '', targets: Array(6).fill('10') };
 const table = n => {
   const g = newGame();
-  for (const p of ['A', 'B', 'C', 'D', 'E', 'F'].slice(0, n)) { apply(g, { t: 'join', ...card }, null, `u${p}`); apply(g, { t: 'ready', p, value: true }); }
+  for (const p of ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].slice(0, n)) { apply(g, { t: 'join', ...card }, null, `u${p}`); apply(g, { t: 'ready', p, value: true }); }
   assert.ok(start(g));
   return g;
 };
@@ -23,7 +23,7 @@ const move = (g, d, to) => apply(g, { t: 'move', id: d.id, from: locKey(d), to }
 const pool = g => g.pieces.filter(d => !d.p && !d.locked);
 const locked = g => g.pieces.filter(d => d.locked);
 
-for (const n of [2, 3, 4, 5, 6]) test(`volle Partie mit ${n} Spielern`, () => {
+for (const n of [2, 3, 4, 5, 6, 7, 8]) test(`volle Partie mit ${n} Spielern`, () => {
   const g = rolled(n, () => 1 + Math.floor(Math.random() * 6)), seen = [];
   assert.equal(pool(g).length, 12 * n);
   assert.equal(locked(g).length, n);
@@ -193,7 +193,7 @@ test('ungültige Züge werden abgelehnt und ändern nichts', () => {
 });
 
 test('Geometrie: jede Position trifft ihr eigenes Feld', () => {
-  for (const n of [3, 4, 5, 6]) {
+  for (const n of [2, 3, 4, 5, 6, 7, 8]) {
     const g = rolled(n, () => 6); // alle Sechser, der Pool läuft über
     for (const d of g.pieces) {
       const { x, y } = piecePos(n, d), h = hit(n, x + .5, y + .5);

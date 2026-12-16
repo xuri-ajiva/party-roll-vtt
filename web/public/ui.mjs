@@ -1,7 +1,7 @@
 // Kleine Helfer für Tisch und Lobby
 export const make = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 export const num = v => v.toFixed(1).replace('.', ',');
-export const COLORS = { A: '#b8452f', B: '#2f6f9f', C: '#4b7f30', D: '#82509c', E: '#a3680c', F: '#1f7d7d' };
+export const COLORS = { A: '#b8452f', B: '#2f6f9f', C: '#4b7f30', D: '#82509c', E: '#a3680c', F: '#1f7d7d', G: '#ad3f6f', H: '#586577' };
 
 // Setzt den Wert nur, wenn hier gerade niemand tippt
 export const setText = (e, v) => { if (document.activeElement !== e && !e.pending && e.value !== v) e.value = v; };

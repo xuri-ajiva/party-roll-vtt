@@ -6,7 +6,9 @@
 1 Rasterfeld = 100 px. Texte werden in Pfade umgewandelt, damit sie überall gleich aussehen.
 """
 
+import random
 from pathlib import Path
+from statistics import NormalDist
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 from fontTools.pens.svgPathPen import SVGPathPen
@@ -23,7 +25,10 @@ TEXT, MUTED, AMBER = "#edf2ec", "#a9c0bf", "#f0b64c"
 SHEET, SLOT, INK, INK2, RULE = "#e3eae5", "#cbd7d1", "#1b2b31", "#4b6067", "#a8bab3"
 DICE = {1: ("#56678f", "#fff"), 2: ("#347fa6", "#fff"), 3: ("#2d8a73", "#fff"),
         4: ("#9dba45", INK), 5: ("#eda436", INK), 6: ("#cb4a33", "#fff")}
-PLAYERS = {"A": "#b8452f", "B": "#2f6f9f", "C": "#4b7f30", "D": "#82509c", "E": "#a3680c", "F": "#1f7d7d"}
+PLAYERS = {"A": "#b8452f", "B": "#2f6f9f", "C": "#4b7f30", "D": "#82509c", "E": "#a3680c", "F": "#1f7d7d", "G": "#ad3f6f", "H": "#586577"}
+MIN_PLAYERS, MAX_PLAYERS = 2, len(PLAYERS)
+SIZES = range(MIN_PLAYERS, MAX_PLAYERS + 1)
+def pitch(n): return 3 if n <= 6 else 2  # Breite einer Spielerkarte in der Zugreihenfolge
 STATS = [("STR", "Stärke"), ("DEX", "Geschicklichkeit"), ("CON", "Konstitution"),
          ("INT", "Intelligenz"), ("WIS", "Weisheit"), ("CHA", "Charisma")]
 ORDER = ["STR", "CHA", "DEX", "WIS", "CON", "INT"]
@@ -106,6 +111,9 @@ ICON = {
 def stat_card(s):
     return (rect(8, 13, 284, 182, 18, "#0b1518") + rect(8, 8, 284, 182, 18, "#f7f4e6") + rect(16, 16, 268, 166, 12, "none", "#b9b59c", 2)
             + at(14, 48, ICON[s]) + text(s, 112, 108, 60, INK, "serif") + text(NAMES[s], 114, 144, 20, INK2))
+def player_card_small(p):
+    return (rect(5, 11, 190, 84, 16, "#0b1518") + rect(5, 6, 190, 84, 16, PLAYERS[p]) + circ(38, 48, 25, "#f7f4e6")
+            + centered(p, 38, 48, 34, INK) + ("" if WEB else text(f"Spieler {p}", 70, 57, 25, "#fff", "bold")))
 def player_card(p):
     return (rect(6, 11, 288, 84, 16, "#0b1518") + rect(6, 6, 288, 84, 16, PLAYERS[p]) + circ(50, 48, 31, "#f7f4e6")
             + centered(p, 50, 48, 42, INK) + ("" if WEB else text(f"Spieler {p}", 96, 59, 32, "#fff", "bold")))
@@ -143,8 +151,7 @@ def arrow(x1, x2, y):
     d = 10 if x2 > x1 else -10
     return path(f"M{x1} {y}H{x2}M{x2 - d} {y - 9}L{x2} {y}L{x2 - d} {y + 9}", AMBER, 4)
 def board(n=6):
-    b = [rect(4, 4, 1992, 1592, 28, PANEL), text("Party Roll", 104, 78, 58, TEXT, "serif"),
-         *([] if WEB else [text("Maximalwert vor Background", 1782, 60, 25, MUTED, anchor="end"), rect(1805, 8, 90, 90, 12, WELL, LINE, 2, "8 6")])]
+    b = [rect(4, 4, 1992, 1592, 28, PANEL), text("Party Roll", 104, 78, 58, TEXT, "serif")]
     for k in range(6):
         x, (fill, ink) = 100 + 300 * k, DICE[k + 1]
         b += [rect(x + 6, 106, 288, 590, 18, WELL, LINE, 2), path(f"M{x+6} 196V124A18 18 0 0 1 {x+24} 106H{x+276}A18 18 0 0 1 {x+294} 124V196Z", fill=fill),
@@ -159,7 +166,7 @@ def board(n=6):
         b.append(rect(x + 8, 908, 284, 182, 18, WELL, LINE, 2, "10 8"))
         for y, num in ((800, k + 1), (1100, 12 - k)):
             b += [circ(x + 150, y + 48, 40, WELL, LINE), centered(str(num), x + 150, y + 48, 36, MUTED)]
-            if WEB and k % 2: # auf diesen Plätzen wählt der letzte Spieler zuerst
+            if k % 2: # auf diesen Plätzen wählt der letzte Spieler zuerst
                 ty = y - 3 if y < 1000 else y + 112
                 b += [path(f"M{x + 102} {ty - 16}V{ty}L{x + 88} {ty - 8}Z", fill=AMBER), text("rückwärts", x + 110, ty, 22, AMBER, "bold")]
         if k < 5: b += [arrow(x + 204, x + 396, 848), arrow(x + 396, x + 204, 1148)]
@@ -167,19 +174,20 @@ def board(n=6):
           text("Zugreihenfolge", 104, 1268, 34, TEXT, "bold"),
           text("Spielerkarten sortieren, z. B. nach Initiative", 1896, 1266, 25, MUTED, anchor="end")]
     for k in range(n):
-        x = 100 + 300 * k
-        b += [path(f"M{x+120} 1330H{x+180}L{x+150} 1380Z", LINE, 2, WELL), rect(x + 6, 1406, 288, 86, 16, WELL, LINE, 2, "10 8")]
+        w = pitch(n) * C
+        x, m = 100 + w * k, 100 + w * k + w // 2
+        b += [path(f"M{m - 30} 1330H{m + 30}L{m} 1380Z", LINE, 2, WELL), rect(x + 6, 1406, w - 12, 86, 16, WELL, LINE, 2, "10 8")]
     return "".join(b)
 
 # ---------- Ablauf 20 x 4 ----------
 STEPS = [("Bogen nehmen", "Jeder nimmt einen Bogen und trägt Name und Klasse ein."),
          ("Startziffern", "Neben jedem Wert liegen schon eine 2 und eine 3."),
-         ("Würfeln", "Jeder würfelt 13W6. Alle Würfel kommen nach Augenzahl in die sechs Pools."),
+         ("Würfeln", "Jeder würfelt 13W6 in die Pools. Dann kommen die schlechtesten Würfel weg, einer pro Spieler."),
          ("Reihenfolge", "Spielerkarten in die Zugreihenfolge legen."),
-         ("Wählen", "Reihum je einen Würfel zum markierten Wert. Am Ende bleibt einer pro Spieler übrig."),
+         ("Wählen", "Reihum einen Würfel zum markierten Wert. Auf Platz 2, 4 und 6 in umgekehrter Reihenfolge."),
          ("Eigener Tausch", "Optional: eine Ziffer gegen die eines anderen eigenen Werts."),
          ("Mitspieler-Tausch", "Optional: eine Ziffer gegen die eines Mitspielers."),
-         ("Zusammenrechnen", "Alle vier Ziffern eines Werts addieren, Maximalwert beachten.")]
+         ("Zusammenrechnen", "Alle vier Ziffern eines Werts addieren.")]
 STEPS_WEB = {2: "Jeder klickt auf 13W6. Danach werden die schlechtesten Würfel gesperrt, einer pro Spieler.",
              3: "Spielerkarten in die Zugreihenfolge ziehen.",
              4: "Reihum einen Würfel ins markierte Feld ziehen. Auf Platz 2, 4 und 6 in umgekehrter Reihenfolge.",
@@ -217,10 +225,63 @@ def pieces(n, counts=None):
     out += [(f"karten/wert_{s.lower()}", 2 + 3 * k, 10, 3, 2) for k, s in enumerate(ORDER)]
     _, _, pos = layout(n)
     for k, (p, (x, y)) in enumerate(zip(PLAYERS, pos)):
-        out.append((f"karten/spieler_{p.lower()}", 2 + 3 * k, 15, 3, 1))
+        w = pitch(n)
+        out.append((f"karten/spieler_{p.lower()}" + ("" if w == 3 else "_schmal"), 2 + w * k, 15, w, 1))
         for r in range(6): out += [("zahlen/start_2", x + 2, y + 2 + r, 1, 1), ("zahlen/start_3", x + 3, y + 2 + r, 1, 1)]
         out += [("marker/tausch", x, y + 8, 1, 1), ("marker/tausch", x, y + 9, 1, 1)]
-    return out + [("marker/schritt", 3, 9, 1, 1), ("marker/am_zug", 3, 14, 1, 1)]
+    return out + [("marker/schritt", 3, 9, 1, 1), ("marker/am_zug", 2 + (pitch(n) - 1) / 2, 14, 1, 1)]
+
+# ---------- Startbild: ein Tisch mitten im Spiel ----------
+HEROES = [("Mira", "Bardin", (8, 14, 12, 10, 12, 16)), ("Bo", "Magier", (8, 14, 14, 17, 12, 8)),
+          ("Tarek", "Paladin", (16, 8, 14, 8, 10, 15)), ("Juno", "Druidin", (10, 14, 14, 8, 17, 10))]
+def demo(picks=26, seed=12):
+    """Spielt die ersten Züge nach den Regeln der Webseite und zeichnet den Tisch."""
+    rnd, n, ps = random.Random(seed), len(HEROES), list(PLAYERS)[:len(HEROES)]
+    w, h, body = table(n)
+    rolls = {p: [rnd.randint(1, 6) for _ in range(13)] for p in ps}
+    dice = sorted(v for r in rolls.values() for v in r)
+    locked, pool = dice[:n], dice[n:]
+    slots, goal = {(p, r, c): c + 2 for p in ps for r in range(6) for c in (0, 1)}, {p: t for p, (_, _, t) in zip(ps, HEROES)}
+    turns = [(s, p) for s in range(12) for p in (ps[::-1] if min(s, 11 - s) % 2 else ps)]
+    place = lambda s, p: (p, [k for k, _ in STATS].index(ORDER[min(s, 11 - s)]), 2 if s < 6 else 3)
+    for s, p in turns[:picks]:
+        key = place(s, p)
+        want = goal[p][key[1]] - sum(v for (q, r, _), v in slots.items() if (q, r) == key[:2])
+        want -= 0 if s >= 6 else 3  # in Runde 1 noch Platz für einen zweiten Würfel lassen
+        slots[key] = pool.pop(min(range(len(pool)), key=lambda i: (abs(pool[i] - want), -pool[i])))
+    step, who = turns[picks]
+    b, (_, _, pos) = [body], layout(n)
+    def put(x, y, g, o=None): b.append(f'<g transform="translate({x * C:g} {y * C:g})"' + (f' opacity="{o}"' if o else "") + f">{g}</g>")
+    for v in range(1, 7):
+        free = pool.count(v)
+        for i in range(locked.count(v) + free):
+            off = i < locked.count(v)
+            put(2 + 3 * (v - 1) + i % 3, 3 + i // 3, die(v), .25 if off else None)
+        if free: b.append(text(f"×{free}", 300 * v + 185, 268, 30, DICE[v][1], "reg", "end"))
+    for k, s in enumerate(ORDER): put(2 + 3 * k, 10, stat_card(s))
+    put(3 + 3 * min(step, 11 - step), 9 if step < 6 else 12, step_marker())
+    put(3 + 3 * ps.index(who), 14, turn_marker())
+    for k, (p, (name, job, want), (x, y)) in enumerate(zip(ps, HEROES, pos)):
+        luck = NormalDist(45.5, 6.16).cdf(sum(rolls[p]))
+        put(2 + 3 * k, 15, player_card(p) + text(name, 96, 59, 32, "#fff"))
+        put(2 + 3 * k, 16, text(f"Wurf {sum(rolls[p])}, Glück {luck:.0%}".replace("%", " %"), 12, 32, 28) + rect(12, 46, 276, 14, 7, "#0f1c21", LINE, 1) + rect(12, 46, round(276 * luck), 14, 7, AMBER))
+        sums = [sum(v for (q, r, _), v in slots.items() if (q, r) == (p, i)) for i in range(6)]
+        put(x, y, text(name, 114, 75, 30, INK) + text(job, 522, 75, 30, INK) + text(f"Gesamt {sum(sums)}, Ziel {sum(want)}", 780, 134, 29, INK, anchor="end"))
+        for i in range(6):
+            full = (p, i, 2) in slots and (p, i, 3) in slots
+            put(x + 6.1, y + 2 + i, at(4, 8, f'<g transform="scale(.84)">{total(sums[i])}</g>') if full else text(str(sums[i]), 46, 64, 44, "#8ba19a", anchor="middle"))
+            put(x + 7.02, y + 2 + i, text(str(want[i]), 46, 45, 28, INK, anchor="middle") + path("M6 57H86", RULE, 2)
+                + (text("passt", 46, 81, 19, "#26703a", anchor="middle") if full and sums[i] == want[i] else ""))
+        for i in range(2): put(x, y + 8 + i, swap_marker())
+    for (p, r, c), v in slots.items(): put(pos[ps.index(p)][0] + 2 + c, pos[ps.index(p)][1] + 2 + r, coin(v) if c < 2 else die(v))
+    p, r, c = place(step, who)
+    gx, gy = pos[ps.index(p)][0] + 2 + c, pos[ps.index(p)][1] + 2 + r
+    b.append(rect(gx * C, gy * C, 100, 100, 18, "none", INK, 16) + rect(gx * C, gy * C, 100, 100, 18, "none", AMBER, 7))
+    for p, x, y in (("B", 12.4, 5.6), ("D", 7.2, 13.1), ("A", 26.6, 6.4)):  # Mauszeiger der Mitspieler
+        name = HEROES[ps.index(p)][0]
+        put(x, y, f'<g transform="scale(2.6)">' + path("M2 2V21L7.5 16L11 24L15 22L11.5 14.5H19Z", "#fff", 2, PLAYERS[p])
+            + rect(18, 20, width(name, 14) + 16, 22, 8, PLAYERS[p]) + text(name, 26, 36, 14, "#fff") + "</g>")
+    return w, h, "".join(b)
 
 # ---------- Ausgabe ----------
 def main():
@@ -231,10 +292,11 @@ def main():
     for s in ORDER: parts[f"karten/wert_{s.lower()}"] = (3, 2, stat_card(s))
     for p in PLAYERS:
         parts[f"karten/spieler_{p.lower()}"] = (3, 1, player_card(p))
+        parts[f"karten/spieler_{p.lower()}_schmal"] = (2, 1, player_card_small(p))
         parts[f"vorlagen/bogen_{p.lower()}"] = (8, 10, sheet(p))
     parts |= {"marker/schritt": (1, 1, step_marker()), "marker/am_zug": (1, 1, turn_marker()), "marker/tausch": (1, 1, swap_marker()),
-              "vorlagen/pool_tafel": (20, 16, board()), "vorlagen/ablauf": (20, 4, steps())}
-    for n in range(3, 7):
+              "vorlagen/pool_tafel": (20, 16, board()), "vorlagen/pool_tafel_7_bis_8_spieler": (20, 16, board(8)), "vorlagen/ablauf": (20, 4, steps())}
+    for n in SIZES:
         w, h, body = table(n)
         parts[f"tisch/tisch_{n}_spieler"] = (w, h, body)
         seen, tok = {}, []
@@ -257,10 +319,10 @@ def web():
     """Grafiken für web/public/img."""
     global WEB
     WEB = True
-    parts = {f"tisch_{n}": table(n) for n in range(2, 7)}
+    parts = {f"tisch_{n}": table(n) for n in SIZES} | {"start": demo()}
     parts |= {f"wuerfel_{n}": (1, 1, die(n)) for n in DICE} | {f"start_{n}": (1, 1, coin(n)) for n in (2, 3)}
     parts |= {f"summe_{n}": (1, 1, total(n)) for n in range(4, 25)} | {f"wert_{s}": (3, 2, stat_card(s)) for s in ORDER}
-    parts |= {f"spieler_{p}": (3, 1, player_card(p)) for p in PLAYERS}
+    parts |= {f"spieler_{p}": (3, 1, player_card(p)) for p in PLAYERS} | {f"spieler_{p}_schmal": (2, 1, player_card_small(p)) for p in PLAYERS}
     parts |= {"schritt": (1, 1, step_marker()), "am_zug": (1, 1, turn_marker()), "tausch": (1, 1, swap_marker())}
     out = ROOT / "web" / "public" / "img"; out.mkdir(parents=True, exist_ok=True)
     for name, (w, h, body) in parts.items():
