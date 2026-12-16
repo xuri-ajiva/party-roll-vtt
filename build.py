@@ -7,6 +7,7 @@
 """
 
 import random
+from math import atan2, degrees, hypot
 from pathlib import Path
 from statistics import NormalDist
 from fontTools.ttLib import TTFont
@@ -243,25 +244,43 @@ def bar(w, share, x=0, y=0):
 def cursor(p, name):
     return ('<g transform="scale(2.6)">' + path("M2 2V21L7.5 16L11 24L15 22L11.5 14.5H19Z", "#fff", 2, PLAYERS[p])
             + rect(18, 20, width(name, 14) + 16, 22, 8, PLAYERS[p]) + text(name, 26, 36, 14, "#fff") + "</g>")
-# Ablauf: Mira greift einen Würfel, zieht ihn auf ihren Bogen und geht weg, dann beginnt es von vorn.
-# Ohne Animation (PNG, weniger Bewegung gewünscht) bleibt das Bild mitten im Ziehen stehen.
+def ghost(name):
+    return ('<g transform="scale(2.6)"><g class="float">' + path("M3 31V15A12 12 0 0 1 27 15V31L23 27L19 31L15 27L11 31L7 27Z", "#29434c", 2, "#e8f3f5") + circ(11, 15, 2.4, INK) + circ(19, 15, 2.4, INK) + "</g>"
+            + rect(34, 12, width(name, 14) + 16, 22, 8, "#29434c") + text(name, 42, 28, 14, "#e8f3f5") + "</g>")
+def hint(a, z, color):
+    """Pfeil von Feldmitte a zu Feldmitte z wie auf der Webseite. Schaft und Spitze sind getrennt, damit er beim Zeichnen wachsen kann."""
+    dx, dy = (z[0] - a[0]) * C, (z[1] - a[1]) * C
+    far = hypot(dx, dy)
+    tip = far - 50 - 64
+    shaft = lambda c, w, x: f'<path class="shaft" d="M0 0H{x:.1f}" pathLength="1" fill="none" stroke="{c}" stroke-width="{w}"/>'
+    return (f'<g transform="translate({a[0] * C:g} {a[1] * C:g}) rotate({degrees(atan2(dy, dx)):.2f}) translate(36 0)" opacity=".92"><g class="hint">' + shaft("#fff", 29, tip)
+            + f'<g class="head" transform="translate({tip:.1f} 0)">' + path("M0 -36L60 0L0 36Z", "#fff", 5, color) + "</g>" + shaft(color, 24, tip + 4) + "</g></g>"), tip
+# Ablauf: Bo zeigt mit einem Pfeil auf den passenden Würfel, Mira nimmt ihn und der Pfeil verschwindet. Danach hebt
+# ein Geist eine Kopie an, die zurückschnappt. Juno wandert vom Bogen zu den Einsern und zurück. Dann beginnt es von vorn.
+# Ohne Animation (PNG, weniger Bewegung gewünscht) zeigt das Bild den fertigen Pfeil und den Geist mit seiner Kopie.
 MOVIE = """<style>
 .after{opacity:0}
 @media (prefers-reduced-motion:no-preference){
-.hand,.die,.lift,.before,.after,.drift{animation:9s infinite}
-.hand{animation-name:hand;animation-timing-function:cubic-bezier(.45,0,.25,1)}
-.die{animation-name:die;animation-timing-function:cubic-bezier(.45,0,.25,1)}
-.lift{animation-name:lift;transform-origin:50px 48px}
+.bo,.mira,.juno,.spook,.die,.lift,.hint,.shaft,.head,.copy,.before,.after{animation:13s cubic-bezier(.45,0,.25,1) infinite}
+.bo{animation-name:bo}.mira{animation-name:mira}.juno{animation-name:juno}.spook{animation-name:spook}
+.die{animation-name:die}.lift{animation-name:lift;transform-origin:50px 48px}.copy{animation-name:copy}
+.hint{animation-name:hint}.shaft{animation-name:shaft;stroke-dasharray:1}.head{animation-name:head}
 .before{animation-name:before}.after{animation-name:after}
-.drift{animation:drift 7s ease-in-out infinite alternate}.drift.b{animation-name:driftb;animation-duration:11s}
+.float{animation:float 1.4s ease-in-out infinite alternate}
 }
-@keyframes hand{0%{transform:translate(HOME);opacity:0}4%{transform:translate(HOME);opacity:1}18%,23%{transform:translate(GRAB)}48%,54%{transform:translate(DROP)}70%,90%{transform:translate(AWAY);opacity:1}94%,100%{transform:translate(AWAY);opacity:0}}
-@keyframes die{0%,23%{transform:translate(FROM);opacity:1}48%,90%{transform:translate(TO);opacity:1}94%{transform:translate(TO);opacity:0}95%{transform:translate(FROM);opacity:0}100%{transform:translate(FROM);opacity:1}}
-@keyframes lift{0%,20%{transform:scale(1)}26%,46%{transform:scale(1.22);filter:drop-shadow(0 16px 10px #0009)}51%{transform:scale(.94)}54%,100%{transform:scale(1)}}
-@keyframes before{0%,51%{opacity:1}54%,94%{opacity:0}98%,100%{opacity:1}}
-@keyframes after{0%,51%{opacity:0}54%,94%{opacity:1}98%,100%{opacity:0}}
-@keyframes drift{to{transform:translate(90px,-130px)}}
-@keyframes driftb{to{transform:translate(230px,60px)}}
+@keyframes bo{0%{transform:translate(BO)}8%,10%{transform:translate(FROM)}23%,27%{transform:translate(TO)}42%,100%{transform:translate(BO)}}
+@keyframes hint{0%,10%{opacity:0}10.1%,35%{opacity:1}38%,100%{opacity:0}}
+@keyframes shaft{0%,10%{stroke-dashoffset:1}23%,100%{stroke-dashoffset:0}}
+@keyframes head{0%,10%{transform:translate(0,0)}23%,100%{transform:translate(TIPpx,0)}}
+@keyframes mira{0%,21%{transform:translate(MIRA)}32%,35%{transform:translate(FROM)}54%,58%{transform:translate(TO)}72%,100%{transform:translate(MIRA)}}
+@keyframes die{0%,35%{transform:translate(FROM);opacity:1}54%,94%{transform:translate(TO);opacity:1}96%{transform:translate(TO);opacity:0}96.1%{transform:translate(FROM);opacity:0}99%,100%{transform:translate(FROM);opacity:1}}
+@keyframes lift{0%,33%{transform:scale(1)}37%,52%{transform:scale(1.22);filter:drop-shadow(0 16px 10px #0009)}56%{transform:scale(.94)}59%,100%{transform:scale(1)}}
+@keyframes before{0%,56%{opacity:1}59%,94%{opacity:0}98%,100%{opacity:1}}
+@keyframes after{0%,56%{opacity:0}59%,94%{opacity:1}98%,100%{opacity:0}}
+@keyframes spook{0%{transform:translate(SPOOK)}30%{transform:translate(NEAR)}52%,61%{transform:translate(PALE)}74%{transform:translate(AWAY)}80%{transform:translate(SHAKE)}85%{transform:translate(AWAY)}100%{transform:translate(SPOOK)}}
+@keyframes copy{0%,58%{transform:translate(PALE);opacity:0}60%,61%{transform:translate(PALE);opacity:.7}74%{transform:translate(AWAY);opacity:.7}80%{transform:translate(SHAKE);opacity:.7}85%{transform:translate(AWAY);opacity:.7}88.5%{transform:translate(PALE);opacity:.5}90%,100%{transform:translate(PALE);opacity:0}}
+@keyframes juno{0%,6%{transform:translate(CARD)}36%,46%{transform:translate(ONES)}52%{transform:translate(ONES2)}58%,62%{transform:translate(ONES)}93%,100%{transform:translate(CARD)}}
+@keyframes float{from{transform:translateY(-2px)}to{transform:translateY(3px)}}
 </style>"""
 def demo(picks=27, seed=233):
     """Spielt die ersten Züge nach den Regeln der Webseite und zeichnet den Tisch. Der nächste Zug ist animiert.
@@ -340,14 +359,25 @@ def demo(picks=27, seed=233):
     b += [g for k, g in before.items() if after.get(k) == g]
     b.append('<g class="before">' + "".join(g for k, g in before.items() if after.get(k) != g) + "</g>")
     b.append('<g class="after">' + "".join(g for k, g in after.items() if before.get(k) != g) + "</g>")
-    for p, x, y, cls in (("B", 12.4, 6.6, "drift"), ("D", 7.2, 13.1, "drift b")):
-        b.append(put(x, y, f'<g class="{cls}">{cursor(p, HEROES[ps.index(p)][0])}</g>'))
-    start, end, grip = moving, spot(*key), .58
-    mid = tuple(a + (z - a) * .42 for a, z in zip(start, end))
-    spots = {"FROM": start, "TO": end, "GRAB": [v + grip for v in start], "DROP": [v + grip for v in end], "HOME": (15.2, 6.8), "AWAY": (end[0] - 2.2, end[1] + 3.4)}
-    for k, (x, y) in spots.items(): b[0] = b[0].replace(f"({k})", f"({x * C:g}px,{y * C:g}px)")
-    b.append(f'<g class="die" transform="translate({mid[0] * C:g} {mid[1] * C:g})"><g class="lift" transform="translate(-11 -10.5) scale(1.22)">{die(value)}</g></g>')
-    b.append(f'<g class="hand" transform="translate({(mid[0] + grip) * C:g} {(mid[1] + grip) * C:g})">{cursor("A", HEROES[0][0])}</g>')
+    # Alle Orte sind Mitten von Feldern, Zeiger zeigen mit der Spitze darauf
+    mitte = lambda q: (q[0] + .5, q[1] + .5)
+    start, end, pale, ones = mitte(moving), mitte(spot(*key)), mitte(spot("C", 1, 2)), (3.6, 4.6)
+    away = pale[0] + 1.2, pale[1] + 3.3
+    card = sheet_at["D"][0] + 4.4, sheet_at["D"][1] + 5.6
+    way = {"FROM": start, "TO": end, "BO": (12.6, 7.1), "MIRA": (sheet_at["A"][0] + 1.6, sheet_at["A"][1] + 8.6), "CARD": card, "ONES": ones, "ONES2": (ones[0] + 1, ones[1] - .9),
+           "SPOOK": (9.6, 12.9), "NEAR": (sheet_at["C"][0] - 2, sheet_at["C"][1] + 1), "PALE": pale, "AWAY": away, "SHAKE": (away[0] + .5, away[1] - .35)}
+    arrow_, tip = hint(start, end, PLAYERS["B"])
+    b[0] = b[0].replace("TIPpx", f"{tip:.1f}px")
+    for k, (x, y) in way.items(): b[0] = b[0].replace(f"({k})", f"({x * C:g}px,{y * C:g}px)")
+    who = lambda cls, x, y, g: b.append(f'<g class="{cls}" transform="translate({x * C:g} {y * C:g})">{g}</g>')
+    who("die", *start, at(-50, -50, f'<g class="lift">{die(value)}</g>'))
+    b.append(arrow_)
+    b.append(f'<g class="copy" opacity=".7" transform="translate({away[0] * C:g} {away[1] * C:g})"><g transform="scale(1.12) translate(-50 -50)">{die(slots["C", 1, 2])}{rect(-2, -2, 104, 104, 20, "none", "#e8f3f5", 5)}</g></g>')
+    name = lambda p: HEROES[ps.index(p)][0]
+    who("juno", (card[0] + ones[0]) / 2, (card[1] + ones[1]) / 2, cursor("D", name("D")))
+    who("bo", *end, cursor("B", name("B")))
+    who("mira", *way["MIRA"], cursor("A", name("A")))
+    who("spook", *away, ghost("Geist"))
     return w, h, "".join(b)
 
 # ---------- Ausgabe ----------
