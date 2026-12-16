@@ -6,7 +6,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { extname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { apply, newGame, Refused } from './public/game.mjs';
+import { apply, newGame, Refused, upgrade } from './public/game.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const PUBLIC = join(HERE, 'public');
@@ -31,7 +31,10 @@ mkdirSync(DATA, { recursive: true });
 for (const f of readdirSync(DATA)) {
   const code = f.replace(/\.json$/, '');
   if (!f.endsWith('.json') || !CODE.test(code)) continue;
-  try { rooms.set(code, { ...JSON.parse(readFileSync(join(DATA, f), 'utf8')), clients: new Set() }); }
+  try {
+    const { game, used } = JSON.parse(readFileSync(join(DATA, f), 'utf8'));
+    rooms.set(code, { game: upgrade(game), used, clients: new Set() });
+  }
   catch (e) { console.error(`Tisch ${code} ist nicht lesbar: ${e.message}`); }
 }
 function save(code, room) {

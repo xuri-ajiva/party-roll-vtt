@@ -41,11 +41,17 @@ export function hit(n, x, y) {
 const coins = n => LETTERS.slice(0, n).flatMap(p => STATS.flatMap((s, r) =>
   [2, 3].map((v, c) => ({ id: `s${p}${r}${c}`, v, coin: true, p, r, c }))));
 
+const startTargets = () => Array(6).fill('10');
+// Ergänzt, was älteren gespeicherten Tischen fehlt
+export function upgrade(g) {
+  for (const i of Object.values(g.info)) i.targets ??= startTargets();
+  return g;
+}
 export function newGame(n) {
   const ps = LETTERS.slice(0, n);
   return {
     n, rev: 0, pieces: coins(n), order: [...ORDER], players: ps, step: 0, turn: 0, done: false,
-    info: Object.fromEntries(ps.map(p => [p, { name: '', klasse: '', roll: null, swaps: [false, false] }])),
+    info: Object.fromEntries(ps.map(p => [p, { name: '', klasse: '', targets: startTargets(), roll: null, swaps: [false, false] }])),
   };
 }
 export const locKey = d => (d.p ? `${d.p}${d.r}${d.c}` : 'pool');
@@ -90,6 +96,35 @@ export function luck(rolls) {
   return { dice, sum, avg: sum / dice, pct: Math.round(p * 100) };
 }
 export const grandTotal = (g, p) => g.pieces.reduce((a, d) => a + (d.p === p ? d.v : 0), 0);
+
+// ---------- Ziele ----------
+// Das Feld ist frei beschreibbar ("14", "min 12", "egal"). Die erste Zahl darin zählt als Ziel.
+export const wanted = (g, p, r) => {
+  const m = g.info[p].targets[r].match(/\d+/);
+  return m ? +m[0] : null;
+};
+// Vergleich für einen Wert: state 'open' (noch Felder frei), 'hard' (frei, aber nicht mehr genau erreichbar),
+// 'low', 'ok' oder 'high'; diff: was noch fehlt bzw. wie weit die Summe daneben liegt
+export function compare(g, p, r) {
+  const want = wanted(g, p, r);
+  if (want === null) return null;
+  const row = g.pieces.filter(d => d.p === p && d.r === r), free = 4 - row.length;
+  const diff = want - row.reduce((a, d) => a + d.v, 0);
+  if (free) return { want, free, diff, state: diff >= free && diff <= 6 * free ? 'open' : 'hard' };
+  return { want, free, diff, state: diff > 0 ? 'low' : diff < 0 ? 'high' : 'ok' };
+}
+// Was alle zusammen noch aus dem Pool brauchen, gegen die besten Würfel, die dafür da sind
+export function demand(g) {
+  let need = 0, slots = 0, open = 0;
+  for (const p of g.players) for (let r = 0; r < 6; r++) {
+    const c = compare(g, p, r);
+    if (!c) open += total(g, p, r).full ? 0 : 1;
+    else if (c.free && c.diff > 0) { need += c.diff; slots += c.free; }
+  }
+  if (!slots) return null;
+  const best = g.pieces.filter(d => !d.p && !d.locked).map(d => d.v).sort((a, b) => b - a).slice(0, slots);
+  return { need, slots, open, have: waiting(g).length ? null : best.reduce((a, v) => a + v, 0) };
+}
 
 // ---------- Aktionen ----------
 class Refused extends Error {}
@@ -181,6 +216,10 @@ const ACTIONS = {
   text(g, { p, field, value }) {
     if (!g.players.includes(p) || !['name', 'klasse'].includes(field) || typeof value !== 'string') refuse('Ungültige Eingabe.');
     g.info[p][field] = value.slice(0, 24);
+  },
+  target(g, { p, r, value }) {
+    if (!g.players.includes(p) || typeof value !== 'string') refuse('Ungültige Eingabe.');
+    g.info[p].targets[int(r, 0, 5)] = value.slice(0, 8);
   },
   reset(g) {
     g.pieces = coins(g.n);

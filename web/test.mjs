@@ -1,7 +1,7 @@
 // node --test test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apply, newGame, target, total, at, locKey, piecePos, hit, waiting, luck, STATS, Refused } from './public/game.mjs';
+import { apply, newGame, target, total, at, locKey, piecePos, hit, waiting, luck, compare, demand, upgrade, STATS, Refused } from './public/game.mjs';
 
 const seq = vals => { let i = 0; return () => vals[i++ % vals.length]; };
 const rolled = (n, rand = seq([1, 2, 3, 4, 5, 6])) => {
@@ -54,6 +54,34 @@ test('Glück: Durchschnitt, Extreme und Gegenprobe', () => {
   assert.equal(luck([[0, 0, 0, 0, 0, 1]]).pct, 92); // 5/6 schlechter + halber Gleichstand
 });
 
+test('Ziele: Hinweis je Wert und Bedarf gegen Pool', () => {
+  const g = newGame(3), goal = (p, r, value) => apply(g, { t: 'target', p, r, value });
+  assert.equal(demand(g).need, 18 * 5, 'alle starten mit Ziel 10');
+  for (const p of g.players) for (let r = 0; r < 6; r++) goal(p, r, '');
+  assert.equal(demand(g), null);
+  goal('A', 0, 'min 14'); goal('A', 1, 'egal'); goal('A', 2, '20'); goal('B', 0, '6');
+  assert.deepEqual(compare(g, 'A', 0), { want: 14, free: 2, diff: 9, state: 'open' });
+  assert.equal(compare(g, 'A', 1), null);
+  assert.equal(compare(g, 'A', 2).state, 'hard'); // 15 mit zwei Würfeln geht nicht
+  assert.equal(compare(g, 'B', 0).state, 'hard'); // 1 mit zwei Würfeln auch nicht
+  assert.deepEqual(demand(g), { need: 25, slots: 6, open: 15, have: null });
+  for (const p of g.players) apply(g, { t: 'roll', p }, seq([1, 2, 3, 4, 5, 6]));
+  assert.equal(demand(g).have, 36); // die sechs besten Würfel: lauter Sechser
+  const take = (v, c) => move(g, pool(g).find(d => d.v === v), { p: 'A', r: 0, c });
+  take(5, 2); take(4, 3);
+  assert.equal(compare(g, 'A', 0).state, 'ok');
+  goal('A', 0, '15'); assert.deepEqual([compare(g, 'A', 0).state, compare(g, 'A', 0).diff], ['low', 1]);
+  goal('A', 0, '12'); assert.deepEqual([compare(g, 'A', 0).state, compare(g, 'A', 0).diff], ['high', -2]);
+  apply(g, { t: 'reset' });
+  assert.equal(g.info.A.targets[0], '12', 'Ziele überleben den Neustart');
+});
+
+test('alte Tische ohne Ziele lassen sich laden', () => {
+  const g = newGame(3);
+  for (const i of Object.values(g.info)) delete i.targets;
+  assert.equal(upgrade(g).info.A.targets[5], '10');
+});
+
 test('ungültige Züge werden abgelehnt und ändern nichts', () => {
   const g = rolled(3), coin = at(g, 'A', 0, 0), die = pool(g)[0], dead = locked(g)[0], before = JSON.stringify(g);
   for (const op of [
@@ -65,6 +93,7 @@ test('ungültige Züge werden abgelehnt und ändern nichts', () => {
     { t: 'move', id: die.id, from: 'pool', to: null },
     { t: 'move', id: dead.id, from: 'pool', to: { p: 'A', r: 0, c: 2 } },
     { t: 'text', p: 'A', field: 'roll', value: '' }, { t: 'swapMark', p: 'A', i: 2 },
+    { t: 'target', p: 'A', r: 6, value: '1' }, { t: 'target', p: 'A', r: 0, value: 5 },
   ]) assert.throws(() => apply(g, op, () => 1), Refused, JSON.stringify(op));
   assert.equal(JSON.stringify(g), before);
 });

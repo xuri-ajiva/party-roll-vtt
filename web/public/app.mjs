@@ -87,6 +87,20 @@ function piece(key, cls, src, x, y, label) {
 }
 // Klammern nötig: gibt ein on...-Handler false zurück, verwirft der Browser den Tastendruck
 const blurOnEnter = e => { if (e.key === 'Enter') e.target.blur(); };
+// Textfeld, das beim Tippen leicht verzögert und beim Verlassen sofort sendet
+function textField(cls, x, y, maxLength, ariaLabel, op) {
+  const e = add('input', cls, x, y, { maxLength, ariaLabel, autocomplete: 'off' });
+  const flush = () => {
+    if (!e.pending) return;
+    clearTimeout(e.pending);
+    e.pending = 0;
+    act(op(e.value));
+  };
+  e.oninput = () => { clearTimeout(e.pending); e.pending = setTimeout(flush, 250); };
+  e.onblur = flush;
+  e.onkeydown = blurOnEnter;
+  return e;
+}
 const make = (tag, cls, text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 function luckBox(cls, x, y) { // Text und Balken: 0 % Pech, 50 % Durchschnitt, 100 % Glück
   const e = add('div', cls, x, y), bar = make('div', 'bar');
@@ -111,29 +125,28 @@ function build(n) {
   Object.assign(bg.style, { width: '100%', height: '100%' });
   bg.append(img(`tisch_${n}`));
 
+  ui.demand = luckBox('luck demand', 13, 1.17);
   ui.poolLuck = luckBox('luck pool', 6.6, 1.17);
   ui.counts = [1, 2, 3, 4, 5, 6].map(v => add('div', `poolcount${v === 4 || v === 5 ? ' dark' : ''}`, 3 * v + .95, 2.06));
   for (const p of G.LETTERS.slice(0, n)) {
     const s = G.sheetPos(n, p), f = ui[p] = { sums: [], marks: [] };
     for (const [field, x, width, label] of [['name', 1.04, 396, 'Name'], ['klasse', 5.12, 270, 'Klasse']]) {
-      const e = f[field] = add('input', 'field', s.x + x, s.y + .18, { maxLength: 24, autocomplete: 'off', ariaLabel: `${label} von Spieler ${p}` });
-      e.style.width = width + 'px';
-      const flush = () => {
-        if (!e.pending) return;
-        clearTimeout(e.pending);
-        e.pending = 0;
-        act({ t: 'text', p, field, value: e.value });
-      };
-      e.oninput = () => { clearTimeout(e.pending); e.pending = setTimeout(flush, 250); };
-      e.onblur = flush;
-      e.onkeydown = blurOnEnter;
+      f[field] = textField('field', s.x + x, s.y + .18, 24, `${label} von Spieler ${p}`, value => ({ t: 'text', p, field, value }));
+      f[field].style.width = width + 'px';
     }
     f.roll = add('button', 'roll primary', s.x + .2, s.y + 1.22, { textContent: '13W6 würfeln', ariaLabel: `13W6 würfeln für Spieler ${p}` });
     f.roll.onclick = () => { f.roll.disabled = true; act({ t: 'roll', p }).then(() => { f.roll.disabled = false; }); };
     f.rolled = add('p', 'rolled', s.x + .2, s.y + 1.26);
-    f.grand = add('p', 'grand', s.x + 6, s.y + 1.12);
+    f.grand = add('p', 'grand', s.x + 3.9, s.y + 1.06);
     f.luck = luckBox('luck', 2, 16);
-    for (let r = 0; r < 6; r++) f.sums.push(add('div', 'sum', s.x + 6, s.y + 2 + r));
+    f.targets = []; f.hints = [];
+    for (let r = 0; r < 6; r++) {
+      f.sums.push(add('div', 'sum', s.x + 6.1, s.y + 2 + r));
+      const e = textField('goal', s.x + 7.02, s.y + 2.12 + r, 8, `Ziel für ${G.STATS[r]} von Spieler ${p}`, value => ({ t: 'target', p, r, value }));
+      e.placeholder = 'Ziel';
+      f.targets.push(e);
+      f.hints.push(add('p', 'hint', s.x + 7.02, s.y + 2.59 + r));
+    }
     for (let i = 0; i < 2; i++) {
       const m = add('button', 'mark', s.x, s.y + 8 + i, { ariaLabel: `${i ? 'Tausch mit Mitspieler' : 'Eigener Tausch'} von Spieler ${p} verbraucht` });
       m.append(img('tausch'));
@@ -163,7 +176,38 @@ function home(key) { // Ruheposition eines Teils laut Zustand
   if (key.startsWith('p:')) return G.playerPos(g.players.indexOf(key.slice(2)));
   return G.piecePos(g.n, dieOf(key));
 }
+const HINT = {
+  open: c => `noch ${c.diff}`, hard: c => (c.diff < c.free ? `${c.free - c.diff} zu viel` : `noch ${c.diff}`),
+  low: c => `${c.diff} zu wenig`, high: c => `${-c.diff} zu viel`, ok: () => 'passt',
+};
+const HINT_TITLE = {
+  open: c => `Mit ${c.free} Würfeln genau erreichbar.`, hard: c => `Mit ${c.free} Würfeln nicht mehr genau erreichbar.`,
+  low: () => 'Unter dem Ziel.', high: () => 'Über dem Ziel.', ok: () => 'Ziel genau erreicht.',
+};
+function showHint(e, c) {
+  e.textContent = c ? HINT[c.state](c) : '';
+  e.title = c ? HINT_TITLE[c.state](c) : '';
+  e.dataset.state = c?.state ?? '';
+}
+function showGrand(e, p) {
+  const goals = G.STATS.map((s, r) => G.wanted(g, p, r)).filter(v => v !== null);
+  const sum = goals.reduce((a, v) => a + v, 0), part = goals.length < 6 ? ` (${goals.length} von 6)` : '';
+  e.textContent = `Gesamt ${G.grandTotal(g, p)}` + (goals.length ? `, Ziel ${sum}${part}` : '');
+}
+function showDemand(e, d) {
+  e.hidden = !d;
+  if (!d) return;
+  const over = d.have !== null && d.need > d.have, gap = d.have - d.need;
+  e.classList.toggle('over', over);
+  e.firstChild.textContent = d.have === null ? `Gewünscht ${d.need}, das sind ${(d.need / d.slots).toFixed(1).replace('.', ',')} pro Würfel`
+    : `Gewünscht ${d.need}, da ${d.have}: ${over ? `${-gap} zu viel` : gap ? `${gap} übrig` : 'passt genau'}`;
+  e.querySelector('i').style.width = Math.min(100, (d.need / (d.have ?? d.slots * 6)) * 100) + '%';
+  e.title = `Für alle Ziele fehlen noch ${d.need} Augen auf ${d.slots} Feldern.`
+    + (d.have === null ? ' Ein Würfel bringt im Schnitt 3,5.' : ` Die ${d.slots} besten Würfel im Pool bringen zusammen ${d.have}.`)
+    + (d.open ? ` ${d.open === 1 ? 'Ein Wert ohne Ziel zählt' : `${d.open} Werte ohne Ziel zählen`} nicht mit.` : '');
+}
 function render(first) {
+  stage.classList.toggle('still', !!first); // beim Laden nichts einfliegen lassen
   const ids = new Set(g.pieces.map(d => d.id));
   let fresh = 0;
   for (const d of g.pieces) {
@@ -204,7 +248,8 @@ function render(first) {
     f.roll.hidden = !!i.roll;
     f.rolled.hidden = !i.roll;
     if (i.roll) f.rolled.replaceChildren(...i.roll.map((c, k) => Object.assign(document.createElement('span'), { textContent: `${c}×${k + 1}` })));
-    f.grand.textContent = i.roll ? `Gesamt ${G.grandTotal(g, p)}` : '';
+    showGrand(f.grand, p);
+    f.targets.forEach((e, r) => { setText(e, i.targets[r]); showHint(f.hints[r], G.compare(g, p, r)); });
     showLuck(f.luck, i.roll && G.luck([i.roll]), 'Wurf');
     place(f.luck, 2 + 3 * g.players.indexOf(p), 16);
     f.marks.forEach((m, k) => { m.classList.toggle('used', i.swaps[k]); m.setAttribute('aria-pressed', i.swaps[k]); });
@@ -222,6 +267,7 @@ function render(first) {
   }
   ui.counts.forEach((e, k) => { const c = g.pieces.filter(d => !d.p && !d.locked && d.v === k + 1).length; e.textContent = c ? `×${c}` : ''; });
   showLuck(ui.poolLuck, G.luck(g.players.map(p => g.info[p].roll).filter(Boolean)), 'Alle Würfe');
+  showDemand(ui.demand, G.demand(g));
   const waiting = G.waiting(g).length > 0;
   if (wereWaiting && !waiting && !first) toast(`Alle haben gewürfelt. Die ${g.n} schlechtesten Würfel sind gesperrt.`);
   wereWaiting = waiting;
@@ -233,6 +279,7 @@ function render(first) {
   }
   showStatus();
   select(sel);
+  if (first) { void stage.offsetWidth; stage.classList.remove('still'); }
 }
 function showStatus() {
   const w = G.waiting(g), b = s => Object.assign(document.createElement('b'), { textContent: s }), st = $('status');
