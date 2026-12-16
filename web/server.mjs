@@ -1,18 +1,18 @@
 // Party Roll: ein Server ohne Abhängigkeiten.   node server.mjs   (PORT, HOST, DATA_DIR optional)
 // Hört nur auf diesem Rechner. Freigabe z. B. mit: tailscale serve --bg 8080
 import { createServer } from 'node:http';
-import { randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { extname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { apply, newGame, Refused, upgrade } from './public/game.mjs';
+import { apply, canStart, newGame, Refused, seated, start, upgrade } from './public/game.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const PUBLIC = join(HERE, 'public');
 const DATA = process.env.DATA_DIR || join(HERE, 'data');
 const PORT = Number(process.env.PORT || 8080), HOST = process.env.HOST || '127.0.0.1';
-const DAY = 864e5, KEEP = 30 * DAY, MAX_ROOMS = 500;
+const DAY = 864e5, KEEP = 30 * DAY, MAX_ROOMS = 500, COUNTDOWN = 3000;
 const MIME = { '.html': 'text/html', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 
 // ---------- Dateien (einmal beim Start geladen, dadurch keine Pfade aus Anfragen) ----------
@@ -25,7 +25,7 @@ for (const e of readdirSync(PUBLIC, { recursive: true, withFileTypes: true })) {
 files.set('/', files.get('/index.html'));
 
 // ---------- Tische ----------
-const rooms = new Map(); // code -> { game, used, clients, timer }
+const rooms = new Map(); // code -> { game, used, clients, timer, startTimer }
 const CODE = /^[\w-]{8}$/;
 mkdirSync(DATA, { recursive: true });
 for (const f of readdirSync(DATA)) {
@@ -57,6 +57,29 @@ setInterval(cleanup, DAY).unref();
 const send = (room, msg) => { const s = `data: ${JSON.stringify(msg)}\n\n`; for (const c of room.clients) c.write(s); };
 setInterval(() => { for (const r of rooms.values()) for (const c of r.clients) c.write(':\n\n'); }, 25e3).unref();
 
+// Jedes Gerät hat ein geheimes Token. Alle anderen sehen nur diese daraus berechnete Kennung.
+const publicId = me => (typeof me === 'string' && /^\w{16,64}$/.test(me) ? createHash('sha256').update(me).digest('hex').slice(0, 12) : null);
+const online = room => new Set([...room.clients].map(c => c.id).filter(Boolean));
+const sendOnline = room => send(room, { t: 'online', ids: [...online(room)] });
+
+function changed(code, room) {
+  room.used = Date.now();
+  room.timer ??= setTimeout(save, 500, code, room);
+  send(room, { t: 'state', game: room.game });
+  checkStart(code, room);
+}
+// Sind alle bereit, läuft ein kurzer Countdown. Wer beitritt oder doch nicht bereit ist, bricht ihn ab.
+function checkStart(code, room) {
+  if (canStart(room.game) === !!room.startTimer) return;
+  clearTimeout(room.startTimer);
+  room.startTimer = null;
+  if (canStart(room.game)) room.startTimer = setTimeout(() => {
+    room.startTimer = null;
+    if (start(room.game)) changed(code, room);
+  }, COUNTDOWN);
+  send(room, { t: 'starting', ms: room.startTimer ? COUNTDOWN : 0 });
+}
+
 // ---------- HTTP ----------
 const json = (res, status, body) => {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -69,7 +92,7 @@ async function body(req) {
 }
 
 async function handle(req, res) {
-  const path = new URL(req.url, 'http://x').pathname;
+  const { pathname: path, searchParams } = new URL(req.url, 'http://x');
   if (req.method === 'GET' && files.has(path)) {
     const f = files.get(path), gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
     res.writeHead(200, {
@@ -79,10 +102,8 @@ async function handle(req, res) {
     return res.end(gz ? f.gz : f.raw);
   }
   if (path === '/api/rooms' && req.method === 'POST') {
-    const { n } = await body(req) ?? {};
-    if (![3, 4, 5, 6].includes(n)) throw new Refused('Ein Tisch hat 3 bis 6 Spieler.');
     if (rooms.size >= MAX_ROOMS) return json(res, 503, { error: 'Zu viele offene Tische.' });
-    const code = randomBytes(6).toString('base64url'), room = { game: newGame(n), used: Date.now(), clients: new Set() };
+    const code = randomBytes(6).toString('base64url'), room = { game: newGame(), used: Date.now(), clients: new Set() };
     rooms.set(code, room);
     save(code, room);
     return json(res, 201, { code });
@@ -94,22 +115,24 @@ async function handle(req, res) {
   if (sub && req.method === 'GET') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
     res.write(`retry: 1500\ndata: ${JSON.stringify({ t: 'state', game: room.game })}\n\n`);
+    res.id = /^[0-9a-f]{12}$/.exec(searchParams.get('id'))?.[0];
     room.clients.add(res);
-    res.on('close', () => room.clients.delete(res));
+    sendOnline(room);
+    checkStart(code, room);
+    res.on('close', () => { room.clients.delete(res); sendOnline(room); });
     return;
   }
-  if (!sub && req.method === 'GET') return json(res, 200, { n: room.game.n });
   if (!sub && req.method === 'POST') {
-    const op = await body(req);
-    if (op?.t === 'drag') { // nur Vorschau für die anderen, wird nicht gespeichert
-      const { by, key, x, y } = op;
-      if ([by, key].every(s => typeof s === 'string' && s.length < 24) && Number.isFinite(x) && Number.isFinite(y)) send(room, { t: 'drag', by, key, x, y });
+    const op = await body(req), by = publicId(op?.me);
+    if (op?.t === 'hello') return json(res, 200, { you: by });
+    if (op?.t === 'ptr') { // Mauszeiger und gezogenes Teil, nur Vorschau für die anderen
+      const num = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
+      const key = typeof op.key === 'string' && op.key.length < 12 ? op.key : null;
+      if (seated(room.game, by)) send(room, { t: 'ptr', by, x: num(op.x), y: num(op.y), key, kx: num(op.kx), ky: num(op.ky) });
       return json(res, 200, {});
     }
-    apply(room.game, op, () => randomInt(1, 7));
-    room.used = Date.now();
-    room.timer ??= setTimeout(save, 500, code, room);
-    send(room, { t: 'state', game: room.game });
+    apply(room.game, op, { by, online: online(room), rand: () => randomInt(1, 7) });
+    changed(code, room);
     return json(res, 200, {});
   }
   json(res, 405, { error: 'Nicht erlaubt.' });

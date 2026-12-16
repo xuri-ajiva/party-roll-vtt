@@ -1,18 +1,25 @@
 import * as G from './game.mjs';
+import { initLobby, renderLobby, setCountdown } from './lobby.mjs';
+import { bindField, COLORS, make, num, setText, store } from './ui.mjs';
 const $ = id => document.getElementById(id), U = 100;
-const me = Math.random().toString(36).slice(2, 12);
+// Geheimes Token dieses Geräts. Der Server macht daraus die öffentliche Kennung "you".
+const me = store.get('party-roll-me') ?? [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+store.set('party-roll-me', me);
 const stage = $('stage'), view = $('view');
-let code, g, events, ui, wereWaiting = false, els = new Map(), sel = null, held = null, cam = { s: 1, x: 0, y: 0 }, fitted = true;
+let code, g, you, online = new Set(), events, ui, wereWaiting = false, els = new Map(), sel = null, held = null, cam = { s: 1, x: 0, y: 0 }, fitted = true;
 
 // ---------- Server ----------
 async function post(path, data) {
-  const r = await fetch(path, { method: 'POST', body: JSON.stringify(data) });
+  const r = await fetch(path, { method: 'POST', body: JSON.stringify({ ...data, me }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Der Server antwortet nicht.');
   return j;
 }
 const errorText = e => (e instanceof TypeError ? 'Keine Verbindung zum Server.' : e.message);
-const act = op => post(`api/rooms/${code}`, op).catch(e => { toast(errorText(e)); if (g) render(); });
+// Ergibt true, wenn der Server die Aktion angenommen hat
+const act = op => post(`api/rooms/${code}`, op).then(() => true, e => { toast(errorText(e)); refresh(); return false; });
+const refresh = () => { if (g) g.phase === 'lobby' ? renderLobby(g, you, online) : render(); };
+const owns = p => g.info[p].owner === you;
 let toastTimer;
 function toast(msg) {
   $('toast').textContent = msg;
@@ -21,16 +28,15 @@ function toast(msg) {
   toastTimer = setTimeout(() => $('toast').classList.remove('on'), 3200);
 }
 
-// ---------- Startseite ----------
+// ---------- Startseite, Lobby, Tisch ----------
+function show(id) { for (const e of ['start', 'lobby', 'game']) $(e).hidden = e !== id; }
 function showStart(msg = '') {
-  $('game').hidden = true;
-  $('start').hidden = false;
+  show('start');
   $('startError').textContent = msg;
 }
-for (const r of document.querySelectorAll('[name=n]')) r.onchange = () => { $('preview').src = `img/tisch_${r.value}.svg`; };
 $('create').onclick = async () => {
   $('create').disabled = true;
-  try { location.hash = (await post('api/rooms', { n: +document.querySelector('[name=n]:checked').value })).code; }
+  try { location.hash = (await post('api/rooms', {})).code; }
   catch (e) { $('startError').textContent = errorText(e); }
   $('create').disabled = false;
 };
@@ -40,23 +46,38 @@ async function open() {
   lost = false;
   code = location.hash.slice(1);
   g = sel = held = null;
+  setCountdown(0);
   if (!/^[\w-]{8}$/.test(code)) return showStart(code ? 'Der Link ist unvollständig.' : '');
-  const r = await fetch(`api/rooms/${code}`).catch(() => null);
-  if (!r?.ok) return showStart(r?.status === 404 ? 'Diesen Tisch gibt es nicht (mehr).' : 'Keine Verbindung zum Server.');
-  build((await r.json()).n);
-  $('start').hidden = true;
-  $('game').hidden = false;
-  fit();
+  try { ({ you } = await post(`api/rooms/${code}`, { t: 'hello' })); }
+  catch (e) { return showStart(errorText(e)); }
   connect();
+}
+function onState(game) {
+  const fresh = !g || g.phase !== game.phase || g.n !== game.n;
+  g = game;
+  if (g.phase === 'lobby') {
+    sel = held = null;
+    show('lobby');
+    return renderLobby(g, you, online);
+  }
+  if (fresh) {
+    sel = held = null;
+    build(g.n);
+    show('game');
+    fit();
+  }
+  render(fresh);
 }
 let lost = false;
 function connect() {
-  const es = events = new EventSource(`api/rooms/${code}/events`);
+  const es = events = new EventSource(`api/rooms/${code}/events?id=${you}`);
   events.onmessage = e => {
     const m = JSON.parse(e.data);
     if (lost) { lost = false; toast('Wieder verbunden.'); }
-    if (m.t === 'state') { const first = !g; g = m.game; render(first); }
-    else if (m.by !== me) remoteDrag(m);
+    if (m.t === 'state') onState(m.game);
+    else if (m.t === 'online') { online = new Set(m.ids); refresh(); }
+    else if (m.t === 'starting') setCountdown(m.ms);
+    else if (m.t === 'ptr' && m.by !== you && g?.phase === 'play') remotePointer(m);
   };
   events.onerror = () => {
     if (!lost) toast('Verbindung verloren. Neuer Versuch läuft.');
@@ -85,23 +106,7 @@ function piece(key, cls, src, x, y, label) {
   els.set(key, e);
   return e;
 }
-// Klammern nötig: gibt ein on...-Handler false zurück, verwirft der Browser den Tastendruck
-const blurOnEnter = e => { if (e.key === 'Enter') e.target.blur(); };
-// Textfeld, das beim Tippen leicht verzögert und beim Verlassen sofort sendet
-function textField(cls, x, y, maxLength, ariaLabel, op) {
-  const e = add('input', cls, x, y, { maxLength, ariaLabel, autocomplete: 'off' });
-  const flush = () => {
-    if (!e.pending) return;
-    clearTimeout(e.pending);
-    e.pending = 0;
-    act(op(e.value));
-  };
-  e.oninput = () => { clearTimeout(e.pending); e.pending = setTimeout(flush, 250); };
-  e.onblur = flush;
-  e.onkeydown = blurOnEnter;
-  return e;
-}
-const make = (tag, cls, text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+const textField = (cls, x, y, maxLength, ariaLabel, op) => bindField(add('input', cls, x, y, { maxLength, ariaLabel }), value => act(op(value)));
 function luckBox(cls, x, y) { // Text und Balken: 0 % Pech, 50 % Durchschnitt, 100 % Glück
   const e = add('div', cls, x, y), bar = make('div', 'bar');
   bar.append(make('i', ''));
@@ -118,6 +123,7 @@ function showLuck(e, l, label) {
 function build(n) {
   stage.replaceChildren();
   els = new Map();
+  cursors.clear();
   ui = {};
   const { w, h } = G.tableSize(n);
   Object.assign(stage.style, { width: w * U + 'px', height: h * U + 'px' });
@@ -130,6 +136,7 @@ function build(n) {
   ui.counts = [1, 2, 3, 4, 5, 6].map(v => add('div', `poolcount${v === 4 || v === 5 ? ' dark' : ''}`, 3 * v + .95, 2.06));
   for (const p of G.LETTERS.slice(0, n)) {
     const s = G.sheetPos(n, p), f = ui[p] = { sums: [], marks: [] };
+    f.frame = add('div', 'mineframe', s.x, s.y);
     for (const [field, x, width, label] of [['name', 1.04, 396, 'Name'], ['klasse', 5.12, 270, 'Klasse']]) {
       f[field] = textField('field', s.x + x, s.y + .18, 24, `${label} von Spieler ${p}`, value => ({ t: 'text', p, field, value }));
       f[field].style.width = width + 'px';
@@ -166,7 +173,6 @@ function build(n) {
 
 // ---------- Anzeige ----------
 const nameOf = p => g.info[p].name.trim() || `Spieler ${p}`;
-const setText = (e, v) => { if (document.activeElement !== e && !e.pending && e.value !== v) e.value = v; };
 const isDie = key => !key.includes(':');
 const dieOf = key => g.pieces.find(d => d.id === key);
 function home(key) { // Ruheposition eines Teils laut Zustand
@@ -199,11 +205,11 @@ function showDemand(e, d) {
   if (!d) return;
   const over = d.have !== null && d.need > d.have, gap = d.have - d.need;
   e.classList.toggle('over', over);
-  e.firstChild.textContent = d.have === null ? `Gewünscht ${d.need}, das sind ${(d.need / d.slots).toFixed(1).replace('.', ',')} pro Würfel`
+  e.firstChild.textContent = d.have === null ? `Gewünscht ${d.need}, das sind ${num(d.need / d.slots)} pro Würfel`
     : `Gewünscht ${d.need}, da ${d.have}: ${over ? `${-gap} zu viel` : gap ? `${gap} übrig` : 'passt genau'}`;
   e.querySelector('i').style.width = Math.min(100, (d.need / (d.have ?? d.slots * 6)) * 100) + '%';
   e.title = `Für alle Ziele fehlen noch ${d.need} Augen auf ${d.slots} Feldern.`
-    + (d.have === null ? ' Ein Würfel bringt im Schnitt 3,5.' : ` Die ${d.slots} besten Würfel im Pool bringen zusammen ${d.have}.`)
+    + (d.have === null ? ' Realistisch sind im Schnitt etwa 3,7 pro Würfel.' : ` Die ${d.slots} besten Würfel im Pool bringen zusammen ${d.have}.`)
     + (d.open ? ` ${d.open === 1 ? 'Ein Wert ohne Ziel zählt' : `${d.open} Werte ohne Ziel zählen`} nicht mit.` : '');
 }
 function render(first) {
@@ -245,8 +251,13 @@ function render(first) {
     setText(f.name, i.name);
     setText(f.klasse, i.klasse);
     els.get(`p:${p}`).querySelector('span').textContent = nameOf(p);
-    f.roll.hidden = !!i.roll;
-    f.rolled.hidden = !i.roll;
+    const own = owns(p);
+    f.frame.hidden = !own;
+    for (const e of [f.name, f.klasse, ...f.targets]) { e.readOnly = !own; e.tabIndex = own ? 0 : -1; }
+    for (const m of f.marks) m.disabled = !own;
+    f.roll.hidden = !!i.roll || !own;
+    f.rolled.hidden = !i.roll && own;
+    if (!i.roll) f.rolled.textContent = online.has(i.owner) ? 'würfelt noch' : 'offline';
     if (i.roll) f.rolled.replaceChildren(...i.roll.map((c, k) => Object.assign(document.createElement('span'), { textContent: `${c}×${k + 1}` })));
     showGrand(f.grand, p);
     f.targets.forEach((e, r) => { setText(e, i.targets[r]); showHint(f.hints[r], G.compare(g, p, r)); });
@@ -278,6 +289,7 @@ function render(first) {
     place(ui.glow, pos.x, pos.y);
   }
   showStatus();
+  showSeats();
   select(sel);
   if (first) { void stage.offsetWidth; stage.classList.remove('still'); }
 }
@@ -285,9 +297,25 @@ function showStatus() {
   const w = G.waiting(g), b = s => Object.assign(document.createElement('b'), { textContent: s }), st = $('status');
   if (w.length) st.replaceChildren('Noch nicht gewürfelt: ', b(w.map(nameOf).join(', ')));
   else if (g.done) st.replaceChildren('Alle Werte gewählt. Jetzt darf jeder einmal bei sich und einmal mit einem Mitspieler tauschen.');
-  else st.replaceChildren(`Runde ${g.step < 6 ? 1 : 2}: `, b(nameOf(g.players[g.turn])), ' wählt einen Würfel für ', b(G.currentStat(g)), G.isBackward(g) ? ' (rückwärts)' : '');
-  $('next').disabled = g.done || !!w.length;
-  $('prev').disabled = !!w.length || (!g.done && !g.step && !g.turn);
+  else {
+    const p = g.players[g.turn], you1 = owns(p) && g.players.filter(owns).length === 1;
+    st.replaceChildren(`Runde ${g.step < 6 ? 1 : 2}: `, ...(you1 ? [b('Du bist dran'), ', wähle einen Würfel für '] : [b(nameOf(p)), ' wählt einen Würfel für ']),
+      b(G.currentStat(g)), G.isBackward(g) ? ' (rückwärts)' : '');
+  }
+  const guest = !g.players.some(owns);
+  $('reset').disabled = guest;
+  $('next').disabled = guest || g.done || !!w.length;
+  $('prev').disabled = guest || !!w.length || (!g.done && !g.step && !g.turn);
+}
+// Wer ohne Karte zuschaut oder für jemanden einspringt, kann verwaiste Karten übernehmen
+function showSeats() {
+  const free = g.players.filter(p => !owns(p) && !online.has(g.info[p].owner)), guest = !g.players.some(owns);
+  $('seats').hidden = !free.length && !guest;
+  $('seats').replaceChildren(guest ? (free.length ? 'Du schaust zu. Offline:' : 'Du schaust zu.') : 'Offline:', ...free.map(p => {
+    const e = make('button', '', `${nameOf(p)} übernehmen`);
+    e.onclick = () => act({ t: 'claim', p });
+    return e;
+  }));
 }
 function select(key) {
   if (sel) els.get(sel)?.classList.remove('sel');
@@ -322,7 +350,7 @@ const toTable = e => {
   return { x: (e.clientX - r.left - cam.x) / cam.s / U, y: (e.clientY - r.top - cam.y) / cam.s / U };
 };
 const pointers = new Map();
-let pan = null, busy = null, lastSent = 0;
+let pan = null;
 view.addEventListener('pointerdown', e => {
   if (!g || e.button || e.target.closest('input, button')) return;
   document.activeElement?.blur();
@@ -330,10 +358,10 @@ view.addEventListener('pointerdown', e => {
   view.setPointerCapture(e.pointerId);
   if (pointers.size === 2) { if (held) cancelHeld(); pan = null; return; }
   const el = e.target.closest('.piece'), pt = toTable(e);
-  if (el && !held) {
+  if (el && !held && g.players.some(owns)) {
     const key = el.dataset.key, pos = home(key);
     held = { key, el, id: e.pointerId, dx: pt.x - pos.x, dy: pt.y - pos.y, sx: e.clientX, sy: e.clientY, moving: false, from: isDie(key) ? G.locKey(dieOf(key)) : undefined };
-  } else if (!el) pan = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false };
+  } else if (!held) pan = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false };
 });
 view.addEventListener('pointermove', e => {
   const prev = pointers.get(e.pointerId), now = { x: e.clientX, y: e.clientY };
@@ -356,10 +384,6 @@ view.addEventListener('pointermove', e => {
     held.x = pt.x - held.dx;
     held.y = pt.y - held.dy;
     place(held.el, held.x, held.y);
-    if (!busy && performance.now() - lastSent > 60) {
-      lastSent = performance.now();
-      busy = showDrag(held.key, held).finally(() => { busy = null; });
-    }
   } else if (pan?.id === e.pointerId) {
     if (Math.hypot(now.x - pan.sx, now.y - pan.sy) > 6) { pan.moved = true; view.classList.add('pan'); }
     cam.x += now.x - pan.x;
@@ -369,13 +393,28 @@ view.addEventListener('pointermove', e => {
   }
   pointers.set(e.pointerId, now);
 });
-const showDrag = (key, { x, y }) => post(`api/rooms/${code}`, { t: 'drag', by: me, key, x, y }).catch(() => {});
+// Eigener Zeiger für die anderen. Es ist immer nur eine Anfrage unterwegs, dazwischen zählt die letzte Position.
+let ptr = null, flight = null;
+function sendPointer(p) { ptr = p; if (!flight) pump(); }
+function pump() {
+  const p = ptr, t = performance.now();
+  ptr = null;
+  flight = p && post(`api/rooms/${code}`, { t: 'ptr', ...p }).catch(() => {})
+    .then(() => new Promise(r => setTimeout(r, 70 - (performance.now() - t)))).then(() => { flight = null; if (ptr) pump(); });
+}
+view.addEventListener('pointermove', e => {
+  if (g?.phase !== 'play' || !g.players.some(owns)) return;
+  sendPointer({ ...toTable(e), ...(held?.moving && { key: held.key, kx: held.x, ky: held.y }) });
+});
+view.addEventListener('pointerleave', () => { if (g?.phase === 'play' && g.players.some(owns)) sendPointer({}); });
+
 function cancelHeld() {
   const { key, el } = held;
   el.classList.remove('held');
   held = null;
   render();
-  showDrag(key, home(key));
+  const { x, y } = home(key);
+  sendPointer({ key, kx: x, ky: y });
 }
 async function up(e) {
   if (!pointers.delete(e.pointerId)) return;
@@ -392,7 +431,8 @@ async function up(e) {
       return;
     }
     const cx = h.x + h.el.offsetWidth / U / 2, cy = h.y + h.el.offsetHeight / U / 2;
-    if (busy) await busy; // damit keine Vorschau nach dem Ablegen ankommt
+    ptr = null;
+    await flight; // damit keine Vorschau nach dem Ablegen ankommt
     if (held !== h) return;
     const sent = drop(h.key, h.x, h.y, cx, cy, h.from);
     if (!sent) return cancelHeld();
@@ -410,19 +450,36 @@ view.addEventListener('pointercancel', up);
 view.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0015)), e.clientX, e.clientY); }, { passive: false });
 
 const remoteTimers = new Map();
-function remoteDrag({ key, x, y }) {
+const cursors = new Map(); // Gerät -> Element
+function remotePointer({ by, x, y, key, kx, ky }) {
   const e = els.get(key);
-  if (!e || !g || held?.key === key) return;
-  e.classList.add('remote');
-  e.style.zIndex = 998;
-  place(e, x, y);
-  clearTimeout(remoteTimers.get(key)); // bricht der andere ab, kehrt das Teil zurück
-  remoteTimers.set(key, setTimeout(() => g && e.classList.contains('remote') && render(), 1500));
+  if (e && kx !== null && ky !== null && held?.key !== key) {
+    e.classList.add('remote');
+    e.style.zIndex = 998;
+    place(e, kx, ky);
+    clearTimeout(remoteTimers.get(key)); // bricht der andere ab, kehrt das Teil zurück
+    remoteTimers.set(key, setTimeout(() => g?.phase === 'play' && e.classList.contains('remote') && render(), 1500));
+  }
+  const cards = g.players.filter(p => g.info[p].owner === by), p = cards.includes(g.players[g.turn]) ? g.players[g.turn] : cards[0];
+  if (!p) return;
+  let c = cursors.get(by);
+  if (!c) {
+    c = add('div', 'cursor', 0, 0);
+    c.innerHTML = '<svg width="22" height="26" viewBox="0 0 22 26"><path d="M2 2V21L7.5 16L11 24L15 22L11.5 14.5H19Z" fill="var(--c)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg><span></span>';
+    cursors.set(by, c);
+  }
+  c.classList.toggle('gone', x === null || y === null);
+  if (x !== null && y !== null) place(c, x, y);
+  c.style.setProperty('--c', COLORS[p]);
+  c.lastChild.textContent = nameOf(p);
+  clearTimeout(c.timer);
+  c.timer = setTimeout(() => c.classList.add('gone'), 15000);
 }
 
 // ---------- Kamera ----------
 function applyCam() {
   fitted = false;
+  stage.style.setProperty('--inv', 1 / cam.s); // Mauszeiger bleiben beim Zoomen gleich groß
   stage.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.s})`;
 }
 function zoom(f, cx, cy) {
@@ -443,10 +500,11 @@ new ResizeObserver(() => fitted && !$('game').hidden && fit()).observe(view);
 $('next').onclick = () => act({ t: 'next' });
 $('prev').onclick = () => act({ t: 'prev' });
 $('fit').onclick = fit;
-$('link').onclick = () => (navigator.clipboard?.writeText(location.href) ?? Promise.reject())
+for (const b of document.querySelectorAll('.link')) b.onclick = () => (navigator.clipboard?.writeText(location.href) ?? Promise.reject())
   .then(() => toast('Link kopiert. Schick ihn deiner Runde.'), () => prompt('Link für deine Runde:', location.href));
 $('reset').onclick = () => { $('confirm').returnValue = ''; $('confirm').showModal(); };
-$('confirm').onclose = () => { if ($('confirm').returnValue === 'yes') act({ t: 'reset' }); };
+$('confirm').onclose = () => { const t = $('confirm').returnValue; if (t === 'reset' || t === 'lobby') act({ t }); };
 addEventListener('keydown', e => { if (e.key === 'Escape') select(null); });
 
+initLobby({ act });
 open();

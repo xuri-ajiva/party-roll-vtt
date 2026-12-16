@@ -1,11 +1,20 @@
 // node --test test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apply, newGame, target, total, at, locKey, piecePos, hit, waiting, luck, compare, demand, upgrade, STATS, Refused } from './public/game.mjs';
+import { apply as applyAs, newGame, start, canStart, wishes, target, total, at, locKey, piecePos, hit, waiting, luck, compare, demand, upgrade, STATS, Refused } from './public/game.mjs';
 
 const seq = vals => { let i = 0; return () => vals[i++ % vals.length]; };
+// Spieler A gehört Gerät "uA" und so weiter. Ohne Angabe handelt das passende Gerät.
+const apply = (g, op, rand, by = `u${op?.p ?? op?.to?.p ?? op?.from?.[0] ?? 'A'}`, online) => applyAs(g, op, { by, rand, online });
+const card = { name: '', klasse: '', targets: Array(6).fill('10') };
+const table = n => {
+  const g = newGame();
+  for (const p of ['A', 'B', 'C', 'D', 'E', 'F'].slice(0, n)) { apply(g, { t: 'join', ...card }, null, `u${p}`); apply(g, { t: 'ready', p, value: true }); }
+  assert.ok(start(g));
+  return g;
+};
 const rolled = (n, rand = seq([1, 2, 3, 4, 5, 6])) => {
-  const g = newGame(n);
+  const g = table(n);
   for (const p of g.players) apply(g, { t: 'roll', p }, rand);
   return g;
 };
@@ -13,7 +22,7 @@ const move = (g, d, to) => apply(g, { t: 'move', id: d.id, from: locKey(d), to }
 const pool = g => g.pieces.filter(d => !d.p && !d.locked);
 const locked = g => g.pieces.filter(d => d.locked);
 
-for (const n of [3, 4, 5, 6]) test(`volle Partie mit ${n} Spielern`, () => {
+for (const n of [2, 3, 4, 5, 6]) test(`volle Partie mit ${n} Spielern`, () => {
   const g = rolled(n, () => 1 + Math.floor(Math.random() * 6)), seen = [];
   assert.equal(pool(g).length, 12 * n);
   assert.equal(locked(g).length, n);
@@ -55,7 +64,7 @@ test('Glück: Durchschnitt, Extreme und Gegenprobe', () => {
 });
 
 test('Ziele: Hinweis je Wert und Bedarf gegen Pool', () => {
-  const g = newGame(3), goal = (p, r, value) => apply(g, { t: 'target', p, r, value });
+  const g = table(3), goal = (p, r, value) => apply(g, { t: 'target', p, r, value });
   assert.equal(demand(g).need, 18 * 5, 'alle starten mit Ziel 10');
   for (const p of g.players) for (let r = 0; r < 6; r++) goal(p, r, '');
   assert.equal(demand(g), null);
@@ -77,9 +86,52 @@ test('Ziele: Hinweis je Wert und Bedarf gegen Pool', () => {
 });
 
 test('alte Tische ohne Ziele lassen sich laden', () => {
-  const g = newGame(3);
-  for (const i of Object.values(g.info)) delete i.targets;
-  assert.equal(upgrade(g).info.A.targets[5], '10');
+  const g = table(3);
+  delete g.phase;
+  for (const i of Object.values(g.info)) for (const k of ['targets', 'owner', 'ready']) delete i[k];
+  upgrade(g);
+  assert.deepEqual([g.phase, g.info.A.targets[5], g.info.A.owner], ['play', '10', null]);
+  assert.throws(() => apply(g, { t: 'roll', p: 'A' }, () => 1), Refused);
+  apply(g, { t: 'claim', p: 'A' });
+  apply(g, { t: 'roll', p: 'A' }, () => 1);
+});
+
+test('Lobby: beitreten, bereit, gehen, starten', () => {
+  const g = newGame(), join = (by, name) => apply(g, { t: 'join', ...card, name }, null, by);
+  join('x', 'Mira');
+  apply(g, { t: 'ready', p: 'A', value: true }, null, 'x');
+  assert.equal(canStart(g), false, 'allein geht es nicht los');
+  join('y', 'Bo'); join('x', 'Zweitkarte');
+  assert.equal(canStart(g), false);
+  assert.throws(() => apply(g, { t: 'ready', p: 'B', value: true }, null, 'x'), Refused);
+  assert.throws(() => apply(g, { t: 'text', p: 'B', field: 'name', value: 'x' }, null, 'x'), Refused);
+  assert.throws(() => apply(g, { t: 'leave', p: 'A' }, null, 'y', new Set(['x'])), Refused, 'wer online ist, fliegt nicht raus');
+  assert.throws(() => apply(g, { t: 'roll', p: 'A' }, () => 1, 'x'), Refused, 'in der Lobby wird nicht gewürfelt');
+  assert.deepEqual(wishes(g), { need: 90, slots: 36, perDie: 2.5 });
+  apply(g, { t: 'leave', p: 'A' }, null, 'x');
+  assert.deepEqual(g.players.map(p => p + g.info[p].name), ['ABo', 'BZweitkarte'], 'Karten rücken auf');
+  assert.equal(start(g), false);
+  apply(g, { t: 'ready', p: 'A', value: true }, null, 'y'); apply(g, { t: 'ready', p: 'B', value: true }, null, 'x');
+  assert.equal(start(g), true);
+  assert.equal(g.pieces.length, 24);
+  assert.throws(() => join('z', 'zu spät'), Refused);
+  apply(g, { t: 'lobby' }, null, 'x');
+  join('z', 'Neu');
+  assert.deepEqual([g.phase, g.players.length, canStart(g)], ['lobby', 3, false]);
+});
+
+test('Karten gehören ihrem Gerät', () => {
+  const g = rolled(3), die = pool(g)[0], as = (by, op, online) => apply(g, op, () => 1, by, online);
+  const pick = { t: 'move', id: die.id, from: 'pool', to: { p: 'A', r: 0, c: 2 } };
+  assert.throws(() => as('uB', pick), Refused);
+  assert.throws(() => as('fremd', { t: 'next' }), Refused, 'Zuschauer ändern nichts');
+  as('uA', pick);
+  const swap = { t: 'move', id: at(g, 'B', 0, 0).id, from: 'B00', to: { p: 'A', r: 0, c: 2 } };
+  assert.throws(() => as('uC', swap), Refused);
+  as('uA', swap); // tauschen darf jeder der beiden
+  assert.throws(() => as('neu', { t: 'claim', p: 'B' }, new Set(['uB'])), Refused);
+  as('neu', { t: 'claim', p: 'B' }, new Set(['uA']));
+  assert.equal(g.info.B.owner, 'neu');
 });
 
 test('ungültige Züge werden abgelehnt und ändern nichts', () => {

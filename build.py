@@ -254,7 +254,7 @@ def web():
     """Grafiken für web/public/img."""
     global WEB
     WEB = True
-    parts = {f"tisch_{n}": table(n) for n in range(3, 7)}
+    parts = {f"tisch_{n}": table(n) for n in range(2, 7)}
     parts |= {f"wuerfel_{n}": (1, 1, die(n)) for n in DICE} | {f"start_{n}": (1, 1, coin(n)) for n in (2, 3)}
     parts |= {f"summe_{n}": (1, 1, total(n)) for n in range(4, 25)} | {f"wert_{s}": (3, 2, stat_card(s)) for s in ORDER}
     parts |= {f"spieler_{p}": (3, 1, player_card(p)) for p in PLAYERS}

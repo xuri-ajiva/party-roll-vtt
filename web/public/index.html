@@ -13,20 +13,24 @@
 <main id="start" hidden>
   <div class="intro">
     <h1>Party Roll</h1>
-    <p>Attributswerte gemeinsam auswürfeln: alle Würfel kommen in einen Pool, und ihr sucht sie euch reihum aus.</p>
-    <fieldset>
-      <legend>Wie viele Spieler?</legend>
-      <div class="count">
-        <label><input type="radio" name="n" value="3"><span>3</span></label>
-        <label><input type="radio" name="n" value="4" checked><span>4</span></label>
-        <label><input type="radio" name="n" value="5"><span>5</span></label>
-        <label><input type="radio" name="n" value="6"><span>6</span></label>
-      </div>
-    </fieldset>
+    <p>Attributswerte gemeinsam auswürfeln: alle Würfel kommen in einen Pool, und ihr sucht sie euch reihum aus. Für 2 bis 6 Spieler.</p>
     <button id="create" class="primary">Tisch öffnen</button>
     <p id="startError" role="alert"></p>
   </div>
   <img id="preview" src="img/tisch_4.svg" alt="">
+</main>
+
+<main id="lobby" hidden>
+  <div class="lobbyhead">
+    <h1>Party Roll</h1>
+    <p id="lobbyStatus" aria-live="polite"></p>
+    <button class="link">Link kopieren</button>
+  </div>
+  <div id="cards"></div>
+  <div class="lobbyfoot">
+    <p id="team"></p>
+    <button id="addCard">Noch eine Karte an diesem Gerät</button>
+  </div>
 </main>
 
 <div id="game" hidden>
@@ -37,19 +41,20 @@
       <button id="next">Weiter</button>
       <span class="gap"></span>
       <button id="fit">Alles zeigen</button>
-      <button id="link">Link kopieren</button>
+      <button class="link">Link kopieren</button>
       <button id="reset">Neu starten</button>
     </div>
+    <div id="seats" hidden></div>
   </header>
   <div id="view"><div id="stage"></div></div>
-  <p id="toast" role="status"></p>
   <dialog id="confirm">
     <form method="dialog">
       <h2>Neu starten?</h2>
-      <p>Alle Würfel verschwinden für alle am Tisch. Namen, Ziele und Reihenfolge bleiben.</p>
-      <div><button value="no">Abbrechen</button><button value="yes" class="primary">Neu starten</button></div>
+      <p>Alle Würfel verschwinden für alle am Tisch. Namen, Ziele und Reihenfolge bleiben. In der Lobby können Spieler dazukommen oder gehen.</p>
+      <div><button value="no">Abbrechen</button><button value="lobby">Zur Lobby</button><button value="reset" class="primary">Neu würfeln</button></div>
     </form>
   </dialog>
 </div>
+<p id="toast" role="status"></p>
 </body>
 </html>

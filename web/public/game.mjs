@@ -41,18 +41,31 @@ export function hit(n, x, y) {
 const coins = n => LETTERS.slice(0, n).flatMap(p => STATS.flatMap((s, r) =>
   [2, 3].map((v, c) => ({ id: `s${p}${r}${c}`, v, coin: true, p, r, c }))));
 
-const startTargets = () => Array(6).fill('10');
+const newCard = () => ({ owner: null, ready: false, name: '', klasse: '', targets: Array(6).fill('10'), roll: null, swaps: [false, false] });
+
+// Ein Tisch beginnt als Lobby. Karten heißen immer A, B, C ... ohne Lücken, info[p].owner ist das Gerät dahinter.
+export const newGame = () => ({ phase: 'lobby', n: 0, rev: 0, pieces: [], order: [...ORDER], players: [], step: 0, turn: 0, done: false, info: {} });
+
 // Ergänzt, was älteren gespeicherten Tischen fehlt
 export function upgrade(g) {
-  for (const i of Object.values(g.info)) i.targets ??= startTargets();
+  g.phase ??= 'play';
+  for (const p of g.players) g.info[p] = { ...newCard(), ready: true, ...g.info[p] };
   return g;
 }
-export function newGame(n) {
-  const ps = LETTERS.slice(0, n);
-  return {
-    n, rev: 0, pieces: coins(n), order: [...ORDER], players: ps, step: 0, turn: 0, done: false,
-    info: Object.fromEntries(ps.map(p => [p, { name: '', klasse: '', targets: startTargets(), roll: null, swaps: [false, false] }])),
-  };
+export const MIN_PLAYERS = 2;
+export const canStart = g => g.phase === 'lobby' && g.players.length >= MIN_PLAYERS && g.players.every(p => g.info[p].ready);
+export const seated = (g, by) => !!by && g.players.some(p => g.info[p].owner === by);
+export function start(g) {
+  if (!canStart(g)) return false;
+  Object.assign(g, { phase: 'play', n: g.players.length, rev: g.rev + 1 });
+  deal(g);
+  return true;
+}
+function deal(g) {
+  g.pieces = coins(g.n);
+  Object.assign(g, { step: 0, done: false });
+  g.turn = firstTurn(g);
+  for (const i of Object.values(g.info)) Object.assign(i, { roll: null, swaps: [false, false] });
 }
 export const locKey = d => (d.p ? `${d.p}${d.r}${d.c}` : 'pool');
 export const at = (g, p, r, c) => g.pieces.find(d => d.p === p && d.r === r && d.c === c);
@@ -113,6 +126,15 @@ export function compare(g, p, r) {
   if (free) return { want, free, diff, state: diff >= free && diff <= 6 * free ? 'open' : 'hard' };
   return { want, free, diff, state: diff > 0 ? 'low' : diff < 0 ? 'high' : 'ok' };
 }
+// Wünsche in der Lobby: Augen, die alle zusammen über die Startziffern 2 und 3 hinaus brauchen
+export function wishes(g, players = g.players) {
+  let need = 0, slots = 0;
+  for (const p of players) for (let r = 0; r < 6; r++) {
+    const want = wanted(g, p, r);
+    if (want !== null) { need += Math.max(0, want - 5); slots += 2; }
+  }
+  return { need, slots, perDie: slots ? need / slots : 0 };
+}
 // Was alle zusammen noch aus dem Pool brauchen, gegen die besten Würfel, die dafür da sind
 export function demand(g) {
   let need = 0, slots = 0, open = 0;
@@ -160,9 +182,45 @@ function lockWorst(g) {
 }
 const swap = (a, i, j) => { [a[i], a[j]] = [a[j], a[i]]; };
 
-const ACTIONS = {
-  roll(g, { p }, rand) {
-    const info = g.players.includes(p) ? g.info[p] : refuse('Unbekannter Spieler.');
+const card = (g, p) => (g.players.includes(p) ? g.info[p] : refuse('Unbekannter Spieler.'));
+const own = (g, p, by) => (card(g, p).owner === by ? g.info[p] : refuse(`Karte ${p} gehört jemand anderem.`));
+const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : refuse('Ungültige Eingabe.'));
+const setTargets = (i, list) => { i.targets = Array.from({ length: 6 }, (_, r) => text(list?.[r], 8)); };
+
+const ANYTIME = {
+  text(g, { p, field, value }, { by }) {
+    if (!['name', 'klasse'].includes(field)) refuse('Ungültige Eingabe.');
+    own(g, p, by)[field] = text(value, 24);
+  },
+  target(g, { p, r, value }, { by }) { own(g, p, by).targets[int(r, 0, 5)] = text(value, 8); },
+  // Verwaiste Karten darf jeder übernehmen, zum Beispiel nach einem Gerätewechsel
+  claim(g, { p }, { by, online }) {
+    const i = card(g, p);
+    if (i.owner && i.owner !== by && online.has(i.owner)) refuse('Dieser Spieler ist gerade online.');
+    i.owner = by;
+  },
+};
+const LOBBY = {
+  join(g, { name, klasse, targets }, { by }) {
+    if (g.players.length >= LETTERS.length) refuse('Der Tisch ist voll.');
+    const i = { ...newCard(), owner: by, name: text(name, 24), klasse: text(klasse, 24) };
+    setTargets(i, targets);
+    const p = LETTERS[g.players.length];
+    g.players.push(p);
+    g.info[p] = i;
+  },
+  leave(g, { p }, { by, online }) {
+    const { owner } = card(g, p);
+    if (owner !== by && online.has(owner)) refuse('Dieser Spieler ist gerade online.');
+    const rest = g.players.filter(q => q !== p).map(q => g.info[q]);
+    g.players = LETTERS.slice(0, rest.length);
+    g.info = Object.fromEntries(rest.map((i, k) => [LETTERS[k], i]));
+  },
+  ready(g, { p, value }, { by }) { own(g, p, by).ready = value === true; },
+};
+const PLAY = {
+  roll(g, { p }, { by, rand }) {
+    const info = own(g, p, by);
     if (info.roll) refuse(`Spieler ${p} hat schon gewürfelt.`);
     info.roll = [0, 0, 0, 0, 0, 0];
     for (let k = 0; k < DICE_PER_PLAYER; k++) {
@@ -174,10 +232,12 @@ const ACTIONS = {
     }
     if (!waiting(g).length) lockWorst(g);
   },
-  move(g, { id, from, to }) {
+  move(g, { id, from, to }, { by }) {
     const d = g.pieces.find(e => e.id === id) ?? refuse('Dieser Würfel ist nicht mehr da.');
     if (d.locked) refuse('Dieser Würfel ist gesperrt.');
     if (locKey(d) !== from) refuse('Der Würfel wurde gerade schon bewegt.');
+    // Aus dem Pool nur auf den eigenen Bogen, zwischen Bögen muss einer davon der eigene sein
+    if (![d.p, to?.p].some(p => g.players.includes(p) && g.info[p].owner === by)) refuse('Das ist nicht dein Bogen.');
     if (to === 'pool') {
       if (d.coin) refuse('Startziffern bleiben auf den Bögen.');
       if (d.p) toPool(g, d);
@@ -209,28 +269,25 @@ const ACTIONS = {
   turn(g, { to }) { g.turn = int(to, 0, g.n - 1); g.done = false; },
   next: advance,
   prev: back,
-  swapMark(g, { p, i }) {
-    const s = (g.players.includes(p) ? g.info[p] : refuse('Unbekannter Spieler.')).swaps;
+  swapMark(g, { p, i }, { by }) {
+    const s = own(g, p, by).swaps;
     s[int(i, 0, 1)] = !s[i];
   },
-  text(g, { p, field, value }) {
-    if (!g.players.includes(p) || !['name', 'klasse'].includes(field) || typeof value !== 'string') refuse('Ungültige Eingabe.');
-    g.info[p][field] = value.slice(0, 24);
-  },
-  target(g, { p, r, value }) {
-    if (!g.players.includes(p) || typeof value !== 'string') refuse('Ungültige Eingabe.');
-    g.info[p].targets[int(r, 0, 5)] = value.slice(0, 8);
-  },
-  reset(g) {
-    g.pieces = coins(g.n);
-    Object.assign(g, { step: 0, done: false });
-    g.turn = firstTurn(g);
-    for (const i of Object.values(g.info)) Object.assign(i, { roll: null, swaps: [false, false] });
+  reset: deal,
+  // Zurück in die Lobby, damit Spieler dazukommen oder gehen können
+  lobby(g) {
+    g.phase = 'lobby';
+    g.pieces = [];
+    g.players = [...g.players].sort();
+    for (const i of Object.values(g.info)) Object.assign(i, { ready: false, roll: null, swaps: [false, false] });
   },
 };
 
-export function apply(g, op, rand) {
-  if (!op || !Object.hasOwn(ACTIONS, op.t)) refuse('Unbekannte Aktion.');
-  ACTIONS[op.t](g, op, rand);
+// by: öffentliche Kennung des Geräts, online: Set aller verbundenen Geräte, rand: würfelt 1 bis 6
+export function apply(g, op, { by, online = new Set(), rand }) {
+  const actions = { ...ANYTIME, ...(g.phase === 'lobby' ? LOBBY : PLAY) };
+  if (!op || !Object.hasOwn(actions, op.t)) refuse('Das geht gerade nicht.');
+  if (!by || (!['join', 'claim'].includes(op.t) && !seated(g, by))) refuse('Du schaust nur zu.');
+  actions[op.t](g, op, { by, online, rand });
   g.rev++;
 }
