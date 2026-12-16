@@ -3,22 +3,44 @@
 // Ein Wunsch gilt als erfüllt, wenn er mit diesem Bonus erreicht wird.
 import { STATS, at, grandTotal, total, wanted } from './game.mjs';
 
-// Hauptwerte, falls sich jemand nichts Besonderes wünscht. Erkannt am Anfang des Klassennamens.
-const CLASSES = [
-  [/^(barbar|kämpfer|fighter)/, ['STR']], [/^pala/, ['STR', 'CHA']], [/^(barde|bardin|bard|hexenm|warlock|zauberer|sorc)/, ['CHA']],
-  [/^(schurk|rogue|dieb)/, ['DEX']], [/^(waldl|ranger|mönch|monk)/, ['DEX', 'WIS']], [/^(kler|cleric|druid)/, ['WIS']],
-  [/^(magier|wizard|artif|erfinder)/, ['INT']],
-];
+// Hauptwerte je Klasse, deutsch, englisch und gängige Kurzformen (ohne Umlautpunkte)
+const CLASSES = Object.entries({
+  STR: 'barbar barbarian barb kampfer fighter krieger warrior',
+  'STR CHA': 'paladin pala',
+  CHA: 'barde bard hexenmeister warlock lock zauberer sorcerer sorc',
+  DEX: 'schurke rogue dieb thief assassine assassin',
+  'DEX WIS': 'waldlaufer ranger jager monch monk',
+  WIS: 'kleriker cleric priester priest druide druid',
+  INT: 'magier wizard wiz mage artificer artificier erfinder magieschmied',
+}).flatMap(([stats, names]) => names.split(' ').map(name => ({ name, stats: stats.split(' ') })));
+function typos(a, b) { // Abstand zweier Wörter: Buchstaben ändern, einfügen, weglassen oder zwei Nachbarn vertauschen
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, k) => i || k));
+  for (let i = 1; i <= a.length; i++) for (let k = 1; k <= b.length; k++) {
+    d[i][k] = Math.min(d[i - 1][k] + 1, d[i][k - 1] + 1, d[i - 1][k - 1] + (a[i - 1] !== b[k - 1]));
+    if (i > 1 && k > 1 && a[i - 1] === b[k - 2] && a[i - 2] === b[k - 1]) d[i][k] = Math.min(d[i][k], d[i - 2][k - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+// Sucht in jedem Wort die ähnlichste Klasse: erst genau, dann als Anfang ("Druidin", "Barb"), dann mit Tippfehlern
+// (einer je drei Buchstaben, also "Wizzard" oder "Palladin"). Steht nichts Bekanntes da, kommt [] zurück.
+export function mainStats(klasse) {
+  const words = klasse.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').split(/[^a-z]+/).filter(w => w.length > 2);
+  let best = { cost: Infinity, stats: [] };
+  for (const w of words) for (const { name, stats } of CLASSES) {
+    const near = typos(w, name), cost = !near ? 0 : name.length > 3 && w.length > 3 && (w.startsWith(name) || name.startsWith(w)) ? 0.5
+      : near <= Math.floor(Math.min(w.length, name.length) / 3) && w.length > 3 ? near : Infinity;
+    if (cost < best.cost) best = { cost, stats };
+  }
+  return best.stats;
+}
 const MAIN_GOAL = 18, EVERYDAY = 10;
 
-// Je Wert: goal ist der Wunsch, main heißt "am liebsten auf 18".
+// Je Wert: goal ist der Wunsch, main heißt "am liebsten auf 18". Hauptwerte sind die höchsten Wünsche ab 15,
+// sonst die der Klasse, sonst die höchsten Wünsche ab 13. Mehr als drei gleich hohe zählen nicht als Hauptwerte.
 export function aims(g, p) {
   const goals = STATS.map((s, r) => wanted(g, p, r) ?? EVERYDAY), top = Math.max(...goals);
-  let main = goals.map(v => v === top);
-  if (top <= 12 || main.filter(Boolean).length > 3) {
-    const known = CLASSES.find(([name]) => name.test(g.info[p].klasse.trim().toLowerCase()))?.[1] ?? [];
-    main = STATS.map(s => known.includes(s));
-  }
+  const known = mainStats(g.info[p].klasse), highest = goals.filter(v => v === top).length <= 3;
+  const main = highest && (top >= 15 || (top >= 13 && !known.length)) ? goals.map(v => v === top) : STATS.map(s => known.includes(s));
   return goals.map((goal, r) => ({ goal, main: main[r] }));
 }
 // Nutzen eines fertigen Werts x. Große Lücken tun überproportional weh, darüber hinaus zählt nur

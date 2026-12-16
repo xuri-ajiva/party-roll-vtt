@@ -157,7 +157,7 @@ async function handle(req, res) {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
     res.write(`retry: 1500\ndata: ${JSON.stringify({ t: 'state', game: room.game })}\n\n`);
     res.id = /^[0-9a-f]{12}$/.exec(searchParams.get('id'))?.[0];
-    if (room.auto) res.write(`data: ${JSON.stringify({ t: 'auto', on: true })}\n\n`);
+    res.write(`data: ${JSON.stringify({ t: 'auto', on: !!room.auto })}\n\n`);
     room.clients.add(res);
     sendOnline(room);
     checkStart(code, room);
@@ -180,6 +180,7 @@ async function handle(req, res) {
       return json(res, 200, {});
     }
     apply(room.game, op, { by, online: online(room), rand: () => randomInt(1, 7) });
+    if (['recall', 'reset', 'lobby'].includes(op.t)) stopAuto(room); // neu gestartet wird von Hand
     changed(code, room);
     return json(res, 200, {});
   }

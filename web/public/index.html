@@ -56,8 +56,13 @@
   <dialog id="confirm">
     <form method="dialog">
       <h2>Neu starten?</h2>
-      <p>Alle Würfel verschwinden für alle am Tisch. Namen, Ziele und Reihenfolge bleiben. In der Lobby können Spieler dazukommen oder gehen.</p>
-      <div><button value="no">Abbrechen</button><button value="lobby">Zur Lobby</button><button value="reset" class="primary">Neu würfeln</button></div>
+      <p>Das gilt für alle am Tisch. Namen, Ziele und Reihenfolge bleiben.</p>
+      <div class="choices">
+        <button value="recall"><b>Würfel zurücklegen</b><small>Gleicher Wurf, alle Würfel kommen zurück in den Pool.</small></button>
+        <button value="reset"><b>Neu würfeln</b><small>Alle Würfel verschwinden, jeder würfelt noch einmal.</small></button>
+        <button value="lobby"><b>Zur Lobby</b><small>Spieler und Schalter ändern. Die Würfel verschwinden.</small></button>
+      </div>
+      <div><button value="no">Abbrechen</button></div>
     </form>
   </dialog>
   <dialog id="confirmAuto">

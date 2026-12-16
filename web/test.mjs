@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { apply as applyAs, newGame, start, canStart, wishes, target, total, at, locKey, piecePos, hit, waiting, luck, compare, demand, upgrade, STATS, Refused } from './public/game.mjs';
-import { aims, bestBonus, bonusFor, plan } from './public/optimizer.mjs';
+import { aims, bestBonus, bonusFor, mainStats, plan } from './public/optimizer.mjs';
 
 const seq = vals => { let i = 0; return () => vals[i++ % vals.length]; };
 // Spieler A gehört Gerät "uA" und so weiter. Ohne Angabe handelt das passende Gerät.
@@ -200,6 +200,31 @@ test('Automatik: Plan passt auf die freien Felder und erfüllt Wünsche', () => 
   assert.deepEqual(plan(g), [], 'nichts mehr zu tun');
   const b = bestBonus(aims(g, 'A'), [16, 10, 13, 10, 10, 10]);
   assert.deepEqual([b.two, b.one], [0, 2]);
+});
+
+test('Klassen werden auch mit Tippfehlern erkannt', () => {
+  const is = { INT: ['Wizard', 'Wizzard', 'wizzrad', 'Magier', 'Magierin', 'Mager', 'Artificer', 'wiz'], CHA: ['Barde', 'Bardin', 'bard', 'Hexenmeisterin', 'Warlok', 'Zauberer', 'Sorcerer'],
+    STR: ['Barbar', 'Barb', 'Kämpfer', 'Kaempfer', 'Fighter', 'Figther'], 'STR CHA': ['Paladin', 'Palladin', 'Pala'], DEX: ['Schurke', 'Rouge', 'Rogue'],
+    'DEX WIS': ['Waldläufer', 'Ranger', 'Mönch', 'Monk', 'Moench'], WIS: ['Druide', 'Druidin', 'Druid', 'Kleriker', 'Klerikerin', 'Cleric', 'Light Cleric', 'Lv 3 Druide (Mond)'],
+    '': ['', 'Koch', 'egal', '???', 'ka', 'Bauer'] };
+  for (const [stats, names] of Object.entries(is)) for (const n of names) assert.equal(mainStats(n).join(' '), stats, n);
+  const g = rolled(2), main = (klasse, goals) => { Object.assign(g.info.A, { klasse, targets: goals.map(String) }); return STATS.filter((s, r) => aims(g, 'A')[r].main).join(' '); };
+  assert.equal(main('Wizzard', [10, 10, 14, 10, 10, 10]), 'INT', 'Klasse schlägt mäßige Wünsche');
+  assert.equal(main('Wizzard', [10, 17, 14, 10, 10, 10]), 'DEX', 'hoher Wunsch schlägt Klasse');
+  assert.equal(main('', [10, 14, 10, 10, 10, 10]), 'DEX');
+});
+
+test('Würfel zurücklegen: gleicher Wurf von vorn', () => {
+  const g = rolled(3), ids = list => list.map(d => `${d.id}=${d.v}`).sort(), dice = ids(g.pieces), dead = ids(locked(g)), { roll } = g.info.B;
+  for (let i = 0; i < 9; i++) move(g, pool(g)[0], target(g));
+  move(g, at(g, 'A', 0, 0), { p: 'B', r: 0, c: 2 });
+  apply(g, { t: 'swapMark', p: 'A', i: 1 });
+  apply(g, { t: 'recall' });
+  assert.deepEqual(ids(g.pieces), dice);
+  assert.deepEqual(ids(locked(g)).map(s => s.split('=')[1]), dead.map(s => s.split('=')[1]));
+  assert.deepEqual([g.step, g.turn, g.done, g.info.A.swaps, g.info.B.roll], [0, 0, false, [false, false], roll]);
+  for (const p of g.players) for (let r = 0; r < 6; r++) assert.deepEqual([at(g, p, r, 0).v, at(g, p, r, 1).v, total(g, p, r).sum], [2, 3, 5]);
+  assert.equal(pool(g).length, 36);
 });
 
 test('Schalter für Wunschwerte und Automatik', () => {

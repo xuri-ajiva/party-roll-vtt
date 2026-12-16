@@ -313,6 +313,15 @@ const PLAY = {
     s[int(i, 0, 1)] = !s[i];
   },
   reset: deal,
+  // Gleicher Wurf noch einmal von vorn: Startziffern an ihren Platz, alle Würfel zurück in den Pool
+  recall(g) {
+    const dice = g.pieces.filter(d => !d.coin).map(({ id, v }) => ({ id, v }));
+    const rolls = Object.entries(g.info).map(([p, i]) => [p, i.roll, i.rerolls ?? 0]);
+    deal(g);
+    for (const [p, roll, rerolls] of rolls) Object.assign(g.info[p], { roll, rerolls });
+    for (const d of dice) { g.pieces.push(d); toPool(g, d); }
+    if (!waiting(g).length) lockWorst(g);
+  },
   // Zurück in die Lobby, damit Spieler dazukommen oder gehen können
   lobby(g) {
     g.phase = 'lobby';

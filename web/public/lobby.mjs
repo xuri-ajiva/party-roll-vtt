@@ -1,5 +1,6 @@
 // Lobby: Karten ausfüllen, beitreten, bereit melden
 import * as G from './game.mjs';
+import { aims } from './optimizer.mjs';
 import { bindField, COLORS, make, num, setText, store } from './ui.mjs';
 const $ = id => document.getElementById(id);
 const PROFILE = 'party-roll-card', RULES = ['targets', 'auto'];
@@ -26,12 +27,13 @@ function tile(p) { // p = null: die eigene, noch nicht beigetretene Karte
     t.goals.push(e);
   });
   t.sum = make('p', 'cardsum');
+  t.aim = make('p', 'cardaim');
   t.foot = make('div', 'cardfoot');
   t.state = make('span', 'state');
   t.main = make('button', 'primary');
   t.side = make('button');
   t.foot.append(t.state, t.side, t.main);
-  t.el.append(head, t.klasse, goals, t.sum, t.foot);
+  t.el.append(head, t.klasse, goals, t.sum, t.aim, t.foot);
   $('cards').append(t.el);
   return t;
 }
@@ -106,6 +108,8 @@ export function renderLobby(state = g, id = you, ids = online) {
     t.klasse.placeholder = own ? 'Klasse' : 'Klasse offen';
     t.goals.forEach((e, r) => setText(e, i.targets[r]));
     t.sum.textContent = sumText(g, p);
+    const main = g.rules.auto && G.STATS.filter((s, r) => aims(g, p)[r].main);
+    t.aim.textContent = main ? (main.length ? `Automatik zielt auf 18 bei ${main.join(' und ')}` : 'Automatik: kein Hauptwert erkannt') : '';
     t.state.textContent = !here ? 'Offline' : i.ready ? 'Bereit' : own ? '' : 'Füllt noch aus';
     t.main.hidden = !own;
     t.main.textContent = i.ready ? 'Doch nicht bereit' : 'Bereit';

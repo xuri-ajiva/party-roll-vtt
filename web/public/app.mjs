@@ -560,7 +560,7 @@ $('fit').onclick = fit;
 for (const b of document.querySelectorAll('.link')) b.onclick = () => (navigator.clipboard?.writeText(location.href) ?? Promise.reject())
   .then(() => toast('Link kopiert. Schick ihn deiner Runde.'), () => prompt('Link für deine Runde:', location.href));
 $('reset').onclick = () => { $('confirm').returnValue = ''; $('confirm').showModal(); };
-$('confirm').onclose = () => { const t = $('confirm').returnValue; if (t === 'reset' || t === 'lobby') act({ t }); };
+$('confirm').onclose = () => { const t = $('confirm').returnValue; if (['recall', 'reset', 'lobby'].includes(t)) act({ t }); };
 $('auto').onclick = () => {
   if (auto) return act({ t: 'auto', value: false });
   const d = $('confirmAuto');
