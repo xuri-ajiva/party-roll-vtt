@@ -16,15 +16,15 @@ button.primary:hover { background: #f7c76d; }
 :focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
 
 /* Startseite */
-#start { height: 100%; display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: 56px; align-items: center; padding: 32px 0 32px max(32px, 6vw); overflow: hidden auto; }
+#start { height: 100%; display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: 56px; align-items: center; padding: 32px max(32px, 3vw) 32px max(32px, 5vw); overflow: hidden auto; }
 #start h1 { font: 700 56px/1.05 "Noto Serif", Georgia, serif; margin: 0 0 16px; }
 #start p { margin: 0 0 28px; color: var(--muted); font-size: 18px; }
 #create { font-size: 19px; padding: 12px 26px; }
 #start #startError { margin: 16px 0 0; color: #ff9d88; min-height: 1.5em; }
-#preview { height: min(76vh, 900px); border-radius: 16px 0 0 16px; object-fit: cover; object-position: left; width: 100%; border: 1px solid var(--line); border-right: 0; }
+#preview { width: min(100%, 86vh * 40 / 23); height: auto; border-radius: 16px; border: 1px solid var(--line); }
 @media (max-width: 800px) {
   #start { grid-template-columns: 1fr; padding: 32px 24px; align-content: start; gap: 32px; }
-  #preview { height: auto; border: 1px solid var(--line); border-radius: 10px; }
+  #preview { width: 100%; border-radius: 10px; }
 }
 
 /* Lobby */

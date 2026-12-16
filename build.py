@@ -232,10 +232,40 @@ def pieces(n, counts=None):
     return out + [("marker/schritt", 3, 9, 1, 1), ("marker/am_zug", 2 + (pitch(n) - 1) / 2, 14, 1, 1)]
 
 # ---------- Startbild: ein Tisch mitten im Spiel ----------
-HEROES = [("Mira", "Bardin", (8, 14, 12, 10, 12, 16)), ("Bo", "Magier", (8, 14, 14, 17, 12, 8)),
+HEROES = [("Mira", "Magierin", (8, 14, 14, 17, 12, 8)), ("Bo", "Barde", (8, 14, 12, 10, 12, 16)),
           ("Tarek", "Paladin", (16, 8, 14, 8, 10, 15)), ("Juno", "Druidin", (10, 14, 14, 8, 17, 10))]
-def demo(picks=26, seed=12):
-    """Spielt die ersten Züge nach den Regeln der Webseite und zeichnet den Tisch."""
+def lock(x, y):
+    """Geschlossenes Schloss neben einer Reihenfolge, wie auf der Webseite."""
+    return at(x, y, rect(0.5, 0.5, 54 + width("gesperrt", 22), 43, 8, "none", LINE, 1) + at(12, 9, path("M6 12V7.5A5 5 0 0 1 16 7.5V12", MUTED, 3) + rect(2, 12, 18, 12, 2.5, MUTED))
+              + text("gesperrt", 42, 30, 22, MUTED))
+def bar(w, share, x=0, y=0):
+    return rect(x, y, w, 14, 7, "#0f1c21", LINE, 1) + rect(x, y, round(w * min(1, share)), 14, 7, AMBER)
+def cursor(p, name):
+    return ('<g transform="scale(2.6)">' + path("M2 2V21L7.5 16L11 24L15 22L11.5 14.5H19Z", "#fff", 2, PLAYERS[p])
+            + rect(18, 20, width(name, 14) + 16, 22, 8, PLAYERS[p]) + text(name, 26, 36, 14, "#fff") + "</g>")
+# Ablauf: Mira greift einen Würfel, zieht ihn auf ihren Bogen und geht weg, dann beginnt es von vorn.
+# Ohne Animation (PNG, weniger Bewegung gewünscht) bleibt das Bild mitten im Ziehen stehen.
+MOVIE = """<style>
+.after{opacity:0}
+@media (prefers-reduced-motion:no-preference){
+.hand,.die,.lift,.before,.after,.drift{animation:9s infinite}
+.hand{animation-name:hand;animation-timing-function:cubic-bezier(.45,0,.25,1)}
+.die{animation-name:die;animation-timing-function:cubic-bezier(.45,0,.25,1)}
+.lift{animation-name:lift;transform-origin:50px 48px}
+.before{animation-name:before}.after{animation-name:after}
+.drift{animation:drift 7s ease-in-out infinite alternate}.drift.b{animation-name:driftb;animation-duration:11s}
+}
+@keyframes hand{0%{transform:translate(HOME);opacity:0}4%{transform:translate(HOME);opacity:1}18%,23%{transform:translate(GRAB)}48%,54%{transform:translate(DROP)}70%,90%{transform:translate(AWAY);opacity:1}94%,100%{transform:translate(AWAY);opacity:0}}
+@keyframes die{0%,23%{transform:translate(FROM);opacity:1}48%,90%{transform:translate(TO);opacity:1}94%{transform:translate(TO);opacity:0}95%{transform:translate(FROM);opacity:0}100%{transform:translate(FROM);opacity:1}}
+@keyframes lift{0%,20%{transform:scale(1)}26%,46%{transform:scale(1.22);filter:drop-shadow(0 16px 10px #0009)}51%{transform:scale(.94)}54%,100%{transform:scale(1)}}
+@keyframes before{0%,51%{opacity:1}54%,94%{opacity:0}98%,100%{opacity:1}}
+@keyframes after{0%,51%{opacity:0}54%,94%{opacity:1}98%,100%{opacity:0}}
+@keyframes drift{to{transform:translate(90px,-130px)}}
+@keyframes driftb{to{transform:translate(230px,60px)}}
+</style>"""
+def demo(picks=27, seed=233):
+    """Spielt die ersten Züge nach den Regeln der Webseite und zeichnet den Tisch. Der nächste Zug ist animiert.
+    Mit seed 233 nimmt Mira dabei die letzte 6 und trifft ihren Wunsch genau."""
     rnd, n, ps = random.Random(seed), len(HEROES), list(PLAYERS)[:len(HEROES)]
     w, h, body = table(n)
     rolls = {p: [rnd.randint(1, 6) for _ in range(13)] for p in ps}
@@ -244,43 +274,80 @@ def demo(picks=26, seed=12):
     slots, goal = {(p, r, c): c + 2 for p in ps for r in range(6) for c in (0, 1)}, {p: t for p, (_, _, t) in zip(ps, HEROES)}
     turns = [(s, p) for s in range(12) for p in (ps[::-1] if min(s, 11 - s) % 2 else ps)]
     place = lambda s, p: (p, [k for k, _ in STATS].index(ORDER[min(s, 11 - s)]), 2 if s < 6 else 3)
-    for s, p in turns[:picks]:
+    def pick(s, p):
         key = place(s, p)
         want = goal[p][key[1]] - sum(v for (q, r, _), v in slots.items() if (q, r) == key[:2])
         want -= 0 if s >= 6 else 3  # in Runde 1 noch Platz für einen zweiten Würfel lassen
         slots[key] = pool.pop(min(range(len(pool)), key=lambda i: (abs(pool[i] - want), -pool[i])))
-    step, who = turns[picks]
-    b, (_, _, pos) = [body], layout(n)
-    def put(x, y, g, o=None): b.append(f'<g transform="translate({x * C:g} {y * C:g})"' + (f' opacity="{o}"' if o else "") + f">{g}</g>")
+        return key
+    for s, p in turns[:picks]: pick(s, p)
+    _, _, pos = layout(n)
+    sheet_at = dict(zip(ps, pos))
+    spot = lambda p, r, c: (sheet_at[p][0] + 2 + c, sheet_at[p][1] + 2 + r)
+    put = lambda x, y, g, o=None: f'<g transform="translate({x * C:g} {y * C:g})"' + (f' opacity="{o}"' if o else "") + f">{g}</g>"
+
+    def state(turn):
+        """Alles, was sich durch einen Zug ändert, als {Name: Grafik}."""
+        step, who = turns[turn]
+        d, need, count = {}, 0, 0
+        for v in range(1, 7):
+            if pool.count(v): d["n", v] = text(f"×{pool.count(v)}", 300 * v + 185, 268, 30, DICE[v][1], "reg", "end")
+        d["step"] = put(3 + 3 * min(step, 11 - step), 9 if step < 6 else 12, step_marker())
+        d["turn"] = put(3 + 3 * ps.index(who), 14, turn_marker())
+        for p, (x, y) in zip(ps, pos):
+            sums = [sum(v for (q, r, _), v in slots.items() if (q, r) == (p, i)) for i in range(6)]
+            d["all", p] = put(x, y, text(f"Gesamt {sum(sums)}, Ziel {sum(goal[p])}", 780, 134, 29, INK, anchor="end"))
+            for i, (total_, want) in enumerate(zip(sums, goal[p])):
+                free, diff = sum((p, i, c) not in slots for c in (2, 3)), want - total_
+                if free and diff > 0: need += diff; count += free
+                word = (f"noch {diff}" if diff >= free else f"{free - diff} zu viel") if free else f"{diff} zu wenig" if diff > 0 else f"{-diff} zu viel" if diff else "passt"
+                color = (INK2 if free <= diff <= 6 * free else "#a8321f") if free else "#a8321f" if diff > 0 else "#1f5f93" if diff else "#26703a"
+                d["sum", p, i] = put(x + 6.1, y + 2 + i, (text(str(total_), 46, 64, 44, "#8ba19a", anchor="middle") if free else at(4, 8, f'<g transform="scale(.84)">{total(total_)}</g>')) + text(word, 138, 81, 19, color, anchor="middle"))
+        have = sum(sorted(pool)[-count:])
+        d["need"] = put(13, 1.17, text(f"Gewünscht {need}, da {have}: " + (f"{have - need} übrig" if have >= need else f"{need - have} zu viel"), 12, 30, 30) + bar(676, need / have, 12, 46))
+        gx, gy = spot(*place(step, who))
+        d["glow"] = put(gx, gy, rect(0, 0, 100, 100, 18, "none", INK, 16) + rect(0, 0, 100, 100, 18, "none", AMBER, 7))
+        return d
+
+    before = state(picks)
+    full = list(pool)
+    key = pick(*turns[picks])
+    value = slots[key]
+    after = state(picks + 1)
+    b = [MOVIE, body]
+    moving = None
     for v in range(1, 7):
-        free = pool.count(v)
-        for i in range(locked.count(v) + free):
-            off = i < locked.count(v)
-            put(2 + 3 * (v - 1) + i % 3, 3 + i // 3, die(v), .25 if off else None)
-        if free: b.append(text(f"×{free}", 300 * v + 185, 268, 30, DICE[v][1], "reg", "end"))
-    for k, s in enumerate(ORDER): put(2 + 3 * k, 10, stat_card(s))
-    put(3 + 3 * min(step, 11 - step), 9 if step < 6 else 12, step_marker())
-    put(3 + 3 * ps.index(who), 14, turn_marker())
+        for i in range(locked.count(v) + full.count(v)):
+            x, y = 2 + 3 * (v - 1) + i % 3, 3 + i // 3
+            if v == value and i == locked.count(v) + full.count(v) - 1: moving = x, y
+            else: b.append(put(x, y, die(v), .25 if i < locked.count(v) else None))
+    b += [lock(560, 827), lock(450, 1327)]
+    everything = [v for r in rolls.values() for v in r]
+    luck = lambda vs: NormalDist(3.5 * len(vs), (35 / 12 * len(vs)) ** .5).cdf(sum(vs))
+    b.append(put(6.6, 1.17, text(f"Alle Würfe {sum(everything)}, Glück {luck(everything):.0%}".replace("%", " %"), 12, 30, 30) + bar(536, luck(everything), 12, 46)))
+    for k, s in enumerate(ORDER): b.append(put(2 + 3 * k, 10, stat_card(s)))
     for k, (p, (name, job, want), (x, y)) in enumerate(zip(ps, HEROES, pos)):
-        luck = NormalDist(45.5, 6.16).cdf(sum(rolls[p]))
-        put(2 + 3 * k, 15, player_card(p) + text(name, 96, 59, 32, "#fff"))
-        put(2 + 3 * k, 16, text(f"Wurf {sum(rolls[p])}, Glück {luck:.0%}".replace("%", " %"), 12, 32, 28) + rect(12, 46, 276, 14, 7, "#0f1c21", LINE, 1) + rect(12, 46, round(276 * luck), 14, 7, AMBER))
-        sums = [sum(v for (q, r, _), v in slots.items() if (q, r) == (p, i)) for i in range(6)]
-        put(x, y, text(name, 114, 75, 30, INK) + text(job, 522, 75, 30, INK) + text(f"Gesamt {sum(sums)}, Ziel {sum(want)}", 780, 134, 29, INK, anchor="end"))
-        for i in range(6):
-            full = (p, i, 2) in slots and (p, i, 3) in slots
-            put(x + 6.1, y + 2 + i, at(4, 8, f'<g transform="scale(.84)">{total(sums[i])}</g>') if full else text(str(sums[i]), 46, 64, 44, "#8ba19a", anchor="middle"))
-            put(x + 7.02, y + 2 + i, text(str(want[i]), 46, 45, 28, INK, anchor="middle") + path("M6 57H86", RULE, 2)
-                + (text("passt", 46, 81, 19, "#26703a", anchor="middle") if full and sums[i] == want[i] else ""))
-        for i in range(2): put(x, y + 8 + i, swap_marker())
-    for (p, r, c), v in slots.items(): put(pos[ps.index(p)][0] + 2 + c, pos[ps.index(p)][1] + 2 + r, coin(v) if c < 2 else die(v))
-    p, r, c = place(step, who)
-    gx, gy = pos[ps.index(p)][0] + 2 + c, pos[ps.index(p)][1] + 2 + r
-    b.append(rect(gx * C, gy * C, 100, 100, 18, "none", INK, 16) + rect(gx * C, gy * C, 100, 100, 18, "none", AMBER, 7))
-    for p, x, y in (("B", 12.4, 5.6), ("D", 7.2, 13.1), ("A", 26.6, 6.4)):  # Mauszeiger der Mitspieler
-        name = HEROES[ps.index(p)][0]
-        put(x, y, f'<g transform="scale(2.6)">' + path("M2 2V21L7.5 16L11 24L15 22L11.5 14.5H19Z", "#fff", 2, PLAYERS[p])
-            + rect(18, 20, width(name, 14) + 16, 22, 8, PLAYERS[p]) + text(name, 26, 36, 14, "#fff") + "</g>")
+        b.append(put(2 + 3 * k, 15, player_card(p) + text(name, 96, 59, 32, "#fff")))
+        b.append(put(2 + 3 * k, 16, text(f"Wurf {sum(rolls[p])}, Glück {luck(rolls[p]):.0%}".replace("%", " %"), 12, 32, 28) + bar(276, luck(rolls[p]), 12, 46)))
+        b.append(put(x, y, text(name, 114, 75, 30, INK) + text(job, 522, 75, 30, INK)
+                     + "".join(text(f"{rolls[p].count(v)}×", 48 + 62 * (v - 1), 131, 20, INK2, anchor="end") + at(50 + 62 * (v - 1), 108, f'<g transform="scale(.31)">{die(v)}</g>') for v in DICE)))
+        for i in range(6): b.append(put(x + 7.02, y + 2 + i, text(str(want[i]), 46, 45, 28, INK, anchor="middle") + path("M6 57H86", RULE, 2)))
+        for i in range(2): b.append(put(x, y + 8 + i, swap_marker()))
+    for k, v in slots.items():
+        if k != key: b.append(put(*spot(*k), coin(v) if k[2] < 2 else die(v)))
+    mine = sheet_at["C"]  # der Bogen, vor dem man selbst sitzt
+    b.append(rect(mine[0] * C - 7, mine[1] * C - 7, 814, 1014, 26, "none", AMBER, 7))
+    b += [g for k, g in before.items() if after.get(k) == g]
+    b.append('<g class="before">' + "".join(g for k, g in before.items() if after.get(k) != g) + "</g>")
+    b.append('<g class="after">' + "".join(g for k, g in after.items() if before.get(k) != g) + "</g>")
+    for p, x, y, cls in (("B", 12.4, 6.6, "drift"), ("D", 7.2, 13.1, "drift b")):
+        b.append(put(x, y, f'<g class="{cls}">{cursor(p, HEROES[ps.index(p)][0])}</g>'))
+    start, end, grip = moving, spot(*key), .58
+    mid = tuple(a + (z - a) * .42 for a, z in zip(start, end))
+    spots = {"FROM": start, "TO": end, "GRAB": [v + grip for v in start], "DROP": [v + grip for v in end], "HOME": (15.2, 6.8), "AWAY": (end[0] - 2.2, end[1] + 3.4)}
+    for k, (x, y) in spots.items(): b[0] = b[0].replace(f"({k})", f"({x * C:g}px,{y * C:g}px)")
+    b.append(f'<g class="die" transform="translate({mid[0] * C:g} {mid[1] * C:g})"><g class="lift" transform="translate(-11 -10.5) scale(1.22)">{die(value)}</g></g>')
+    b.append(f'<g class="hand" transform="translate({(mid[0] + grip) * C:g} {(mid[1] + grip) * C:g})">{cursor("A", HEROES[0][0])}</g>')
     return w, h, "".join(b)
 
 # ---------- Ausgabe ----------
