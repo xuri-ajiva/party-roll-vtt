@@ -46,8 +46,7 @@ export function makeGhosts({ add, place, pieceOf, homeOf }) {
       cursors.set(by, c);
     }
     c.classList.remove('gone');
-    c.classList.toggle('busy', !!key);
-    c.lastChild.textContent = name || 'Geist';
+    if (c.lastChild.textContent !== (name || 'Geist')) c.lastChild.textContent = name || 'Geist';
     place(c, x, y);
     clearTimeout(c.timer);
     c.timer = setTimeout(leave, 15000, by);

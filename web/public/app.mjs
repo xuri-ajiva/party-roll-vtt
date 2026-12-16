@@ -1,5 +1,6 @@
 import * as G from './game.mjs';
 import { makeGhosts } from './ghosts.mjs';
+import { makeSender, Track } from './live.mjs';
 import { bonusFor } from './optimizer.mjs';
 import { initLobby, renderLobby, resetLobby, setCountdown } from './lobby.mjs';
 import { bindField, COLORS, make, num, setText, store } from './ui.mjs';
@@ -84,14 +85,14 @@ function connect() {
     const m = JSON.parse(e.data);
     if (lost) { lost = false; toast('Wieder verbunden.'); }
     if (m.t === 'state') onState(m.game);
-    else if (m.t === 'online') { online = new Set(m.ids); ghosts.keep(online); refresh(); }
+    else if (m.t === 'online') { online = new Set(m.ids); ghosts.keep(online); dropOffline(); refresh(); }
     else if (m.t === 'starting') setCountdown(m.ms);
     else if (m.t === 'auto') {
       auto = m.on;
       if (m.finished) toast('Fertig verteilt. Tauschen könnt ihr jetzt noch selbst.');
       refresh();
     }
-    else if (m.t === 'ptr' && m.by !== you && g?.phase === 'play') (m.ghost ? ghosts.point(m) : remotePointer(m));
+    else if (m.t === 'ptr' && m.by !== you && g?.phase === 'play') receive(m);
   };
   events.onerror = () => {
     if (!lost) toast('Verbindung verloren. Neuer Versuch läuft.');
@@ -103,7 +104,8 @@ function connect() {
 window.onhashchange = open;
 
 // ---------- Aufbau ----------
-const place = (e, x, y) => { e.style.left = x * U + 'px'; e.style.top = y * U + 'px'; };
+// translate statt left/top: Das verschiebt die Grafikkarte, ohne den Tisch neu zu zeichnen
+const place = (e, x, y) => { e.style.translate = `${+(x * U).toFixed(2)}px ${+(y * U).toFixed(2)}px`; };
 const img = src => Object.assign(new Image(), { src: `img/${src}.svg`, alt: '', draggable: false });
 function add(tag, cls, x, y, props = {}) {
   const e = Object.assign(document.createElement(tag), { className: cls }, props);
@@ -139,6 +141,8 @@ function build(n) {
   els = new Map();
   cursors.clear();
   ghosts.clear();
+  tracks.clear();
+  drags.clear();
   ui = {};
   const { w, h } = G.tableSize(n);
   Object.assign(stage.style, { width: w * U + 'px', height: h * U + 'px' });
@@ -260,13 +264,16 @@ function render(first) {
       continue;
     }
     if (held?.key === key && held.moving && !held.ghost) continue;
+    const pos = home(key), drag = drags.get(key);
+    if (drag && near(drag.home, pos)) continue; // zieht gerade jemand anders
+    drags.delete(key);
     e.classList.remove('remote');
-    const pos = home(key);
-    if (auto && isDie(key) && e.style.left !== pos.x * U + 'px') { // Automatik: Würfel hüpft sichtbar an seinen Platz
+    const old = e.style.translate;
+    place(e, pos.x, pos.y);
+    if (auto && isDie(key) && e.style.translate !== old) { // Automatik: Würfel hüpft sichtbar an seinen Platz
       e.classList.add('fly');
       setTimeout(() => e.classList.remove('fly'), 430);
     }
-    place(e, pos.x, pos.y);
     if (isDie(key)) {
       const { locked } = dieOf(key);
       e.classList.toggle('locked', !!locked);
@@ -458,30 +465,27 @@ view.addEventListener('pointermove', e => {
   }
   pointers.set(e.pointerId, now);
 });
-// Eigener Zeiger für die anderen. Es ist immer nur eine Anfrage unterwegs, dazwischen zählt die letzte Position.
-let ptr = null, flight = null;
-function sendPointer(p) { ptr = p; if (!flight) pump(); }
-function pump() {
-  const p = ptr, t = performance.now();
-  ptr = null;
-  flight = p && post(`api/rooms/${code}`, { t: 'ptr', ...p }).catch(() => {})
-    .then(() => new Promise(r => setTimeout(r, 70 - (performance.now() - t)))).then(() => { flight = null; if (ptr) pump(); });
+// Eigener Zeiger für die anderen
+const sender = makeSender(d => post(`api/rooms/${code}`, { t: 'ptr', ...d }));
+function sendPointer(p) {
+  const rest = p.key && home(p.key);
+  sender.send({ ...p, ...(rest && { at: [rest.x, rest.y] }) });
 }
 view.addEventListener('pointermove', e => {
   if (g?.phase !== 'play' || !(g.players.some(owns) || haunting())) return;
   if (haunting()) return haunt(toTable(e));
-  sendPointer({ ...toTable(e), ...(held?.moving && { key: held.key, kx: held.x, ky: held.y }) });
+  lastAt = toTable(e);
+  sendPointer({ ...lastAt, ...(held?.moving && { key: held.key, kx: held.x, ky: held.y }) });
 });
 view.addEventListener('pointerleave', () => { if (g?.phase === 'play' && haunting()) haunt({}); else if (g?.phase === 'play' && g.players.some(owns)) sendPointer({}); });
 
+let lastAt = {};
 function cancelHeld() {
   if (held.ghost) return letGo();
-  const { key, el } = held;
-  el.classList.remove('held');
+  held.el.classList.remove('held');
   held = null;
   render();
-  const { x, y } = home(key);
-  sendPointer({ key, kx: x, ky: y });
+  sendPointer(lastAt);
 }
 // ---------- Geist: zeigt nur etwas, verändert nichts ----------
 let hauntAt = {};
@@ -510,9 +514,7 @@ async function up(e) {
       return;
     }
     const cx = h.x + h.el.offsetWidth / U / 2, cy = h.y + h.el.offsetHeight / U / 2;
-    ptr = null;
-    await flight; // damit keine Vorschau nach dem Ablegen ankommt
-    if (held !== h) return;
+    sender.forget(h.key);
     const sent = drop(h.key, h.x, h.y, cx, cy, h.from);
     if (!sent) return cancelHeld();
     await sent;
@@ -529,31 +531,67 @@ view.addEventListener('pointerup', up);
 view.addEventListener('pointercancel', up);
 view.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0015)), e.clientX, e.clientY); }, { passive: false });
 
-const remoteTimers = new Map();
 const cursors = new Map(); // Gerät -> Element
 const ghosts = makeGhosts({ add, place, pieceOf: key => els.get(key), homeOf: home });
 const ghostName = () => $('ghostName').value.trim();
-function remotePointer({ by, x, y, key, kx, ky }) {
-  const e = els.get(key);
-  if (e && kx !== null && ky !== null && held?.key !== key) {
-    e.classList.add('remote');
-    e.style.zIndex = 998;
+// ---------- Bewegungen der anderen abspielen ----------
+const tracks = new Map(), drags = new Map(); // Gerät -> Track, gezogenes Teil -> { by, home }
+const near = (a, b) => Math.abs(a.x - b.x) < .02 && Math.abs(a.y - b.y) < .02;
+let playing = 0, lastFrame = 0;
+function receive(m) {
+  if (!tracks.has(m.by)) tracks.set(m.by, new Track());
+  tracks.get(m.by).push(m, performance.now());
+  if (!playing) { lastFrame = performance.now(); playing = requestAnimationFrame(playFrame); }
+}
+function playFrame() {
+  const now = performance.now(), step = Math.min(100, now - lastFrame);
+  lastFrame = now;
+  playing = 0;
+  if (g?.phase !== 'play') return tracks.clear();
+  let more = false;
+  for (const [by, track] of tracks) {
+    const s = track.play(now, step);
+    if (s) s.ghost ? ghosts.point({ ...s, by }) : remotePointer({ ...s, by });
+    more ||= !s?.done;
+  }
+  if (more) playing = requestAnimationFrame(playFrame);
+}
+function release(key, wait = 0) { // Teil kehrt zurück, falls es nicht gerade abgelegt wurde
+  const drag = drags.get(key);
+  if (!drag) return;
+  clearTimeout(drag.timer);
+  drag.timer = setTimeout(() => { if (drags.get(key) === drag) { drags.delete(key); if (g?.phase === 'play') render(); } }, wait);
+}
+function dropOffline() { for (const [key, { by }] of drags) if (!online.has(by)) release(key); }
+function remotePointer({ by, x, y, key, kx, ky, at }) {
+  const e = els.get(key), rest = e && home(key);
+  // Passt der Ruheplatz nicht mehr, wurde das Teil inzwischen abgelegt
+  const valid = rest && at && near({ x: at[0], y: at[1] }, rest) && held?.key !== key;
+  for (const [k, d] of drags) if (d.by === by && !(valid && k === key) && !d.ending) { d.ending = true; release(k, 400); }
+  if (valid) {
+    let d = drags.get(key);
+    if (d?.by !== by || d.ending) {
+      clearTimeout(d?.timer);
+      d = { by, home: rest };
+      drags.set(key, d);
+      e.classList.add('remote');
+    }
     place(e, kx, ky);
-    clearTimeout(remoteTimers.get(key)); // bricht der andere ab, kehrt das Teil zurück
-    remoteTimers.set(key, setTimeout(() => g?.phase === 'play' && e.classList.contains('remote') && render(), 1500));
+    clearTimeout(d.timer);
+    d.timer = setTimeout(release, 15000, key);
   }
   const cards = g.players.filter(p => g.info[p].owner === by), p = cards.includes(g.players[g.turn]) ? g.players[g.turn] : cards[0];
   if (!p) return;
   let c = cursors.get(by);
   if (!c) {
-    c = add('div', 'cursor', 0, 0);
+    c = add('div', 'cursor', x ?? 0, y ?? 0);
     c.innerHTML = '<svg width="22" height="26" viewBox="0 0 22 26"><path d="M2 2V21L7.5 16L11 24L15 22L11.5 14.5H19Z" fill="var(--c)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg><span></span>';
     cursors.set(by, c);
   }
   c.classList.toggle('gone', x === null || y === null);
   if (x !== null && y !== null) place(c, x, y);
-  c.style.setProperty('--c', COLORS[p]);
-  c.lastChild.textContent = nameOf(p);
+  if (c.dataset.p !== p) c.style.setProperty('--c', COLORS[c.dataset.p = p]);
+  if (c.lastChild.textContent !== nameOf(p)) c.lastChild.textContent = nameOf(p);
   clearTimeout(c.timer);
   c.timer = setTimeout(() => c.classList.add('gone'), 15000);
 }

@@ -86,8 +86,8 @@ function haunt(room, msg, name) {
   const g = room.game, client = [...room.clients].find(c => c.id === msg.by), now = Date.now();
   if (g.phase !== 'play' || !g.rules.ghosts || !client || now - (client.haunted ?? 0) < 30) return;
   client.haunted = now;
-  const home = msg.key && msg.kx !== null && msg.ky !== null ? homePos(g, msg.key) : null;
-  if (!home || Math.hypot(msg.kx - home.x, msg.ky - home.y) > GHOST_RANGE + 1) msg.key = msg.kx = msg.ky = null;
+  const home = msg.key ? homePos(g, msg.key) : null;
+  if (!home || msg.path.some(p => Math.hypot(p[3] - home.x, p[4] - home.y) > GHOST_RANGE + 1)) msg.key = null;
   send(room, { ...msg, ghost: true, name: typeof name === 'string' ? name.trim().slice(0, 24) : '' });
 }
 
@@ -177,10 +177,13 @@ async function handle(req, res) {
   if (!sub && req.method === 'POST') {
     const op = await body(req), by = publicId(op?.me);
     if (op?.t === 'hello') return json(res, 200, { you: by });
-    if (op?.t === 'ptr') { // Mauszeiger und gezogenes Teil, nur Vorschau für die anderen
+    if (op?.t === 'ptr') { // Weg des Mauszeigers und des gezogenen Teils, nur Vorschau für die anderen
       const num = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
-      const key = typeof op.key === 'string' && op.key.length < 12 ? op.key : null;
-      const msg = { t: 'ptr', by, x: num(op.x), y: num(op.y), key, kx: num(op.kx), ky: num(op.ky) };
+      if (!Array.isArray(op.path)) return json(res, 200, {});
+      const path = op.path.slice(0, 24).filter(p => Array.isArray(p) && Number.isFinite(p[0])).map(p => [0, 1, 2, 3, 4].map(i => num(p[i])));
+      const key = typeof op.key === 'string' && op.key.length < 12 && path.every(p => p[3] !== null && p[4] !== null) ? op.key : null;
+      const msg = { t: 'ptr', by, key, at: Array.isArray(op.at) ? [num(op.at[0]), num(op.at[1])] : null, path };
+      if (!path.length) return json(res, 200, {});
       if (seated(room.game, by)) send(room, msg);
       else haunt(room, msg, op.name);
       return json(res, 200, {});

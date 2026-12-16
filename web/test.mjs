@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { GHOST_RANGE, homePos, tether, apply as applyAs, newGame, start, canStart, wishes, target, total, at, locKey, piecePos, hit, waiting, luck, compare, demand, upgrade, STATS, Refused } from './public/game.mjs';
 import { aims, bestBonus, bonusFor, mainStats, plan } from './public/optimizer.mjs';
 
+import { Track } from './public/live.mjs';
+
 const seq = vals => { let i = 0; return () => vals[i++ % vals.length]; };
 // Spieler A gehört Gerät "uA" und so weiter. Ohne Angabe handelt das passende Gerät.
 const ALL = new Set(['uA', 'uB', 'uC', 'uD', 'uE', 'uF', 'uG', 'uH', 'x', 'y', 'z']);
@@ -259,6 +261,29 @@ test('Geister: Teile finden und nur ein Stück anheben', () => {
   assert.deepEqual(tether(home, 5, 5), home);
   assert.ok(Math.abs(far(5, 14) - 9) < 1e-9, 'über eine Bogenlänge frei beweglich');
   assert.ok(far(20, 5) < far(25, 5) && far(25, 5) < far(90, 60) && far(90, 60) < GHOST_RANGE + 1e-9);
+});
+
+test('Bewegungen laufen auch bei langsamer, ungleichmäßiger Leitung gleichmäßig', () => {
+  // Der Sender bewegt sich 4 s mit 5 Feldern pro Sekunde. Anfragen dauern 150 bis 450 ms, seine Uhr geht 10000 s vor.
+  let r = 7;
+  const rand = () => (r = (r * 16807) % 2147483647) / 2147483647, arrivals = [];
+  for (let t = 0, sent = 0; t < 4000;) {
+    const rtt = 150 + rand() * 300, path = [];
+    for (; sent <= t; sent += 33) path.push([1e7 + sent, sent / 200, 1, null, null]);
+    if (path.length) arrivals.push({ at: t + rtt / 2, m: { key: null, path: path.slice(-24) } });
+    t += rtt;
+  }
+  const track = new Track(), seen = [];
+  for (let now = 0; now < 6000; now += 16) {
+    while (arrivals[0]?.at <= now) track.push(arrivals.shift().m, now);
+    const s = track.samples.length ? track.play(now) : null;
+    if (s) seen.push({ now, x: s.x });
+  }
+  const steps = seen.slice(1).map((s, i) => s.x - seen[i].x), moving = seen.filter(s => s.now > 1200 && s.now < 3800);
+  assert.ok(Math.min(...steps) >= 0, 'nie rückwärts');
+  assert.ok(Math.max(...steps.slice(60)) < .2, `keine Sprünge, größter Schritt ${Math.max(...steps.slice(60))}`); // ideal .08
+  assert.ok(moving.slice(1).filter((s, i) => s.x === moving[i].x).length < moving.length * .05, 'kaum Stillstand');
+  assert.ok(seen.at(-1).x > 18, 'kommt am Ende an');
 });
 
 test('ungültige Züge werden abgelehnt und ändern nichts', () => {
