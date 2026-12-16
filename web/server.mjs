@@ -6,7 +6,8 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { extname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { apply, canStart, newGame, Refused, seated, start, upgrade } from './public/game.mjs';
+import { apply, canStart, newGame, Refused, seated, start, target, upgrade, waiting } from './public/game.mjs';
+import { plan } from './public/optimizer.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const PUBLIC = join(HERE, 'public');
@@ -25,7 +26,7 @@ for (const e of readdirSync(PUBLIC, { recursive: true, withFileTypes: true })) {
 files.set('/', files.get('/index.html'));
 
 // ---------- Tische ----------
-const rooms = new Map(); // code -> { game, used, clients, timer, startTimer }
+const rooms = new Map(); // code -> { game, used, clients, timer, startTimer, auto }
 const CODE = /^[\w-]{8}$/;
 mkdirSync(DATA, { recursive: true });
 for (const f of readdirSync(DATA)) {
@@ -80,6 +81,45 @@ function checkStart(code, room) {
   send(room, { t: 'starting', ms: room.startTimer ? COUNTDOWN : 0 });
 }
 
+// ---------- Automatik: verteilt die restlichen Würfel nach Plan, Zug für Zug ----------
+const playing = g => g.phase === 'play' && !waiting(g).length;
+function startAuto(code, room, by) {
+  if (room.auto) return;
+  if (!playing(room.game)) throw new Refused('Dafür müssen erst alle würfeln.');
+  const todo = plan(room.game);
+  if (!todo.length) throw new Refused('Es sind schon alle Würfel verteilt.');
+  room.auto = { by, todo, rev: room.game.rev, delay: Math.max(180, Math.min(450, 22000 / todo.length)) };
+  send(room, { t: 'auto', on: true });
+  room.auto.timer = setTimeout(autoStep, 600, code, room);
+}
+function stopAuto(room, finished = false) {
+  if (!room.auto) return;
+  clearTimeout(room.auto.timer);
+  room.auto = null;
+  send(room, { t: 'auto', on: false, finished });
+}
+function autoStep(code, room) {
+  const { game: g, auto } = room, act = op => apply(g, op, { by: auto.by });
+  if (!playing(g)) return stopAuto(room);
+  if (auto.rev !== g.rev) auto.todo = plan(g); // jemand hat dazwischen etwas geändert
+  if (!auto.todo.length) return stopAuto(room, true);
+  try {
+    const t = target(g), next = g.done ? auto.todo[0] : auto.todo.find(s => s.p === t?.p && s.r === t.r && s.c === t.c);
+    if (next) {
+      const die = g.pieces.filter(d => !d.p && !d.locked && d.v === next.v).reduce((a, d) => (d.i > a.i ? d : a)); // oberster im Pool
+      act({ t: 'move', id: die.id, from: 'pool', to: { p: next.p, r: next.r, c: next.c } });
+      auto.todo = auto.todo.filter(s => s !== next);
+    } else act({ t: 'next' });
+  } catch (e) {
+    if (!(e instanceof Refused)) console.error(e);
+    return stopAuto(room);
+  }
+  auto.rev = g.rev;
+  changed(code, room);
+  if (!auto.todo.length) return stopAuto(room, true);
+  auto.timer = setTimeout(autoStep, auto.delay, code, room);
+}
+
 // ---------- HTTP ----------
 const json = (res, status, body) => {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -116,6 +156,7 @@ async function handle(req, res) {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
     res.write(`retry: 1500\ndata: ${JSON.stringify({ t: 'state', game: room.game })}\n\n`);
     res.id = /^[0-9a-f]{12}$/.exec(searchParams.get('id'))?.[0];
+    if (room.auto) res.write(`data: ${JSON.stringify({ t: 'auto', on: true })}\n\n`);
     room.clients.add(res);
     sendOnline(room);
     checkStart(code, room);
@@ -129,6 +170,12 @@ async function handle(req, res) {
       const num = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
       const key = typeof op.key === 'string' && op.key.length < 12 ? op.key : null;
       if (seated(room.game, by)) send(room, { t: 'ptr', by, x: num(op.x), y: num(op.y), key, kx: num(op.kx), ky: num(op.ky) });
+      return json(res, 200, {});
+    }
+    if (op?.t === 'auto') {
+      if (!seated(room.game, by)) throw new Refused('Du schaust nur zu.');
+      if (op.value === true) startAuto(code, room, by);
+      else stopAuto(room);
       return json(res, 200, {});
     }
     apply(room.game, op, { by, online: online(room), rand: () => randomInt(1, 7) });

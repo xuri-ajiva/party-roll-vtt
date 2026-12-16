@@ -91,6 +91,8 @@ header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; pad
 .bar::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: var(--text); }
 .grand { width: 390px; margin: 0; text-align: right; font-size: 29px; line-height: 34px; color: var(--ink); }
 .piece.held { transition: none; cursor: grabbing; filter: drop-shadow(0 14px 10px #0009); }
+.piece.fly { z-index: 900 !important; transition: left .42s ease-in-out, top .42s ease-in-out; animation: hop .42s ease-in-out; }
+@keyframes hop { 50% { transform: scale(1.5); filter: drop-shadow(0 18px 12px #0009); } }
 .piece.remote { transition: left .1s linear, top .1s linear; filter: drop-shadow(0 14px 10px #0009); }
 .piece.sel { outline: 5px solid var(--amber); border-radius: 18px; }
 .mark { width: 100px; height: 100px; padding: 0; border: 0; background: none; border-radius: 50%; }
@@ -126,4 +128,4 @@ dialog::backdrop { background: #0a1418b0; }
 dialog h2 { margin: 0 0 8px; font-size: 24px; }
 dialog p { margin: 0 0 20px; color: var(--muted); }
 dialog div { display: flex; justify-content: flex-end; gap: 10px; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

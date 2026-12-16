@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { apply as applyAs, newGame, start, canStart, wishes, target, total, at, locKey, piecePos, hit, waiting, luck, compare, demand, upgrade, STATS, Refused } from './public/game.mjs';
+import { aims, bestBonus, bonusFor, plan } from './public/optimizer.mjs';
 
 const seq = vals => { let i = 0; return () => vals[i++ % vals.length]; };
 // Spieler A gehört Gerät "uA" und so weiter. Ohne Angabe handelt das passende Gerät.
@@ -174,6 +175,31 @@ test('Schloss für die Reihenfolgen, rückwärts hängt am Platz', () => {
   apply(g, players);
   assert.deepEqual(g.players, ['C', 'B', 'A']);
   for (const op of [{ what: 'x', value: true }, { what: 'order', value: 1 }, {}]) assert.throws(() => apply(g, { t: 'fix', ...op }), Refused);
+});
+
+test('Automatik: Plan passt auf die freien Felder und erfüllt Wünsche', () => {
+  const g = rolled(4), wish = (p, list, klasse = '') => { g.info[p].targets = list.map(String); g.info[p].klasse = klasse; };
+  wish('A', [16, 8, 14, 8, 10, 10]);
+  wish('B', [10, 10, 10, 10, 10, 10], 'Magier');
+  wish('C', [8, 17, 14, 10, 'egal', '']);
+  assert.deepEqual(aims(g, 'A').map(a => a.main), [true, false, false, false, false, false]);
+  assert.deepEqual(aims(g, 'B').map(a => a.main), [false, false, false, true, false, false], 'Klasse entscheidet ohne Wunsch');
+  assert.equal(aims(g, 'D').some(a => a.main), false);
+  move(g, pool(g).find(d => d.v === 5), target(g)); // liegende Würfel zählen mit
+  const before = JSON.stringify(g), todo = plan(g);
+  assert.equal(JSON.stringify(g), before, 'plan ändert nichts');
+  assert.deepEqual(todo.map(s => s.v).sort(), pool(g).map(d => d.v).sort(), 'genau die Würfel aus dem Pool');
+  assert.equal(new Set(todo.map(s => s.p + s.r + s.c)).size, 47);
+  assert.equal(bonusFor(g, 'A'), null);
+  for (const s of todo) move(g, pool(g).find(d => d.v === s.v), { p: s.p, r: s.r, c: s.c });
+  for (const p of g.players) {
+    const bonus = bonusFor(g, p), aim = aims(g, p);
+    assert.deepEqual([...bonus].sort(), [0, 0, 0, 0, 1, 2]);
+    aim.forEach((a, r) => assert.ok(total(g, p, r).sum + bonus[r] >= (a.main ? 18 : a.goal), `${p} ${STATS[r]}`));
+  }
+  assert.deepEqual(plan(g), [], 'nichts mehr zu tun');
+  const b = bestBonus(aims(g, 'A'), [16, 10, 13, 10, 10, 10]);
+  assert.deepEqual([b.two, b.one], [0, 2]);
 });
 
 test('ungültige Züge werden abgelehnt und ändern nichts', () => {

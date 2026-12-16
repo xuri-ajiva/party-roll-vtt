@@ -28,6 +28,7 @@ Dann <http://localhost:8080> öffnen, auf „Tisch öffnen“ klicken und den Li
 - **Lobby:** Jeder füllt seine Karte mit Name, Klasse und Wunschwerten aus. Sind alle bereit, geht es los.
 - **Am Tisch:** Würfel ziehen oder antippen, auch auf dem Handy. Die Mauszeiger der anderen sind live zu sehen.
 - **Hilfen:** Die Seite zeigt, ob deine Ziele noch erreichbar sind, ob der Pool für alle reicht und wie viel Glück jeder hatte.
+- **Automatisch wählen:** Auf Wunsch verteilt die Seite den Pool selbst, Zug für Zug und so, dass möglichst alle Wünsche aufgehen. Dabei rechnet sie ein, dass jeder +2 und +1 frei auf zwei Werte legen darf, und zieht Hauptwerte Richtung 18.
 - **Verbindung weg?** Die Karte bleibt erhalten. Bis jemand zurück ist, können die anderen für ihn weiterspielen.
 
 | Variable | Standard | Bedeutung |

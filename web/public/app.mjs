@@ -1,4 +1,5 @@
 import * as G from './game.mjs';
+import { bonusFor } from './optimizer.mjs';
 import { initLobby, renderLobby, setCountdown } from './lobby.mjs';
 import { bindField, COLORS, make, num, setText, store } from './ui.mjs';
 const $ = id => document.getElementById(id), U = 100;
@@ -73,8 +74,9 @@ function onState(game) {
   }
   render(fresh);
 }
-let lost = false;
+let lost = false, auto = false;
 function connect() {
+  auto = false;
   const es = events = new EventSource(`api/rooms/${code}/events?id=${you}`);
   events.onmessage = e => {
     const m = JSON.parse(e.data);
@@ -82,6 +84,11 @@ function connect() {
     if (m.t === 'state') onState(m.game);
     else if (m.t === 'online') { online = new Set(m.ids); refresh(); }
     else if (m.t === 'starting') setCountdown(m.ms);
+    else if (m.t === 'auto') {
+      auto = m.on;
+      if (m.finished) toast('Fertig verteilt. Tauschen könnt ihr jetzt noch selbst.');
+      refresh();
+    }
     else if (m.t === 'ptr' && m.by !== you && g?.phase === 'play') remotePointer(m);
   };
   events.onerror = () => {
@@ -207,6 +214,12 @@ function showHint(e, c) {
   e.title = c ? HINT_TITLE[c.state](c) : '';
   e.dataset.state = c?.state ?? '';
 }
+// Auf einem fertigen Bogen: wohin +2 und +1 am besten passen
+function showBonus(e, plus, sum, c) {
+  e.textContent = `+${plus} = ${sum + plus}`;
+  e.title = `Vorschlag für den frei verteilbaren Bonus: +${plus} auf diesen Wert.`;
+  e.dataset.state = !c || sum + plus >= c.want ? 'ok' : 'low';
+}
 function showGrand(e, p) {
   const goals = G.STATS.map((s, r) => G.wanted(g, p, r)).filter(v => v !== null);
   const sum = goals.reduce((a, v) => a + v, 0), part = goals.length < 6 ? ` (${goals.length} von 6)` : '';
@@ -250,6 +263,10 @@ function render(first) {
     if (held?.key === key && held.moving) continue;
     e.classList.remove('remote');
     const pos = home(key);
+    if (auto && isDie(key) && e.style.left !== pos.x * U + 'px') { // Automatik: Würfel hüpft sichtbar an seinen Platz
+      e.classList.add('fly');
+      setTimeout(() => e.classList.remove('fly'), 430);
+    }
     place(e, pos.x, pos.y);
     if (isDie(key)) {
       const { locked } = dieOf(key);
@@ -273,7 +290,13 @@ function render(first) {
     if (!i.roll) f.rolled.textContent = online.has(i.owner) ? 'würfelt noch' : 'Offline';
     if (i.roll) f.rolled.replaceChildren(...i.roll.map((c, k) => Object.assign(document.createElement('span'), { textContent: `${c}×${k + 1}` })));
     showGrand(f.grand, p);
-    f.targets.forEach((e, r) => { setText(e, i.targets[r]); showHint(f.hints[r], G.compare(g, p, r)); });
+    const bonus = bonusFor(g, p);
+    f.targets.forEach((e, r) => {
+      setText(e, i.targets[r]);
+      const c = G.compare(g, p, r);
+      if (bonus?.[r]) showBonus(f.hints[r], bonus[r], G.total(g, p, r).sum, c);
+      else showHint(f.hints[r], c);
+    });
     showLuck(f.luck, i.roll && G.luck([i.roll]), i.rerolls ? `${i.rerolls + 1}. Wurf` : 'Wurf');
     place(f.luck, G.playerPos(g.n, g.players.indexOf(p)).x, 16);
     f.marks.forEach((m, k) => { m.classList.toggle('used', i.swaps[k]); m.setAttribute('aria-pressed', i.swaps[k]); });
@@ -318,6 +341,9 @@ function showStatus() {
   }
   const guest = !g.players.some(owns);
   $('reset').disabled = guest;
+  $('auto').textContent = auto ? 'Automatik stoppen' : 'Automatisch wählen';
+  $('auto').classList.toggle('primary', auto);
+  $('auto').disabled = guest || (!auto && (!!w.length || !g.pieces.some(d => !d.p && !d.locked)));
   $('next').disabled = guest || g.done || !!w.length;
   $('prev').disabled = guest || !!w.length || (!g.done && !g.step && !g.turn);
 }
@@ -533,6 +559,13 @@ for (const b of document.querySelectorAll('.link')) b.onclick = () => (navigator
   .then(() => toast('Link kopiert. Schick ihn deiner Runde.'), () => prompt('Link für deine Runde:', location.href));
 $('reset').onclick = () => { $('confirm').returnValue = ''; $('confirm').showModal(); };
 $('confirm').onclose = () => { const t = $('confirm').returnValue; if (t === 'reset' || t === 'lobby') act({ t }); };
+$('auto').onclick = () => {
+  if (auto) return act({ t: 'auto', value: false });
+  const d = $('confirmAuto');
+  d.returnValue = '';
+  d.showModal();
+};
+$('confirmAuto').onclose = () => { if ($('confirmAuto').returnValue === 'auto') act({ t: 'auto', value: true }); };
 function askReroll(p) {
   const l = G.luck([g.info[p].roll]), d = $('confirmReroll');
   $('rerollText').textContent = `${nameOf(p)} hat ${l.sum} gewürfelt (Glück ${l.pct} %). Alle 13 Würfel kommen weg und werden neu geworfen. Der neue Wurf zählt, auch wenn er schlechter ist.`;

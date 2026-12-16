@@ -39,6 +39,7 @@
     <div class="tools">
       <button id="prev">Zurück</button>
       <button id="next">Weiter</button>
+      <button id="auto">Automatisch wählen</button>
       <span class="gap"></span>
       <button id="fit">Alles zeigen</button>
       <button class="link">Link kopieren</button>
@@ -52,6 +53,13 @@
       <h2>Neu starten?</h2>
       <p>Alle Würfel verschwinden für alle am Tisch. Namen, Ziele und Reihenfolge bleiben. In der Lobby können Spieler dazukommen oder gehen.</p>
       <div><button value="no">Abbrechen</button><button value="lobby">Zur Lobby</button><button value="reset" class="primary">Neu würfeln</button></div>
+    </form>
+  </dialog>
+  <dialog id="confirmAuto">
+    <form method="dialog">
+      <h2>Automatisch wählen?</h2>
+      <p>Alle übrigen Würfel werden so verteilt, dass möglichst alle Wünsche aufgehen und Hauptwerte auf 18 kommen. Dabei ist eingerechnet, dass jeder +2 und +1 frei verteilen darf. Liegende Würfel bleiben liegen, und jeder kann die Automatik stoppen.</p>
+      <div><button value="no">Abbrechen</button><button value="auto" class="primary">Los geht's</button></div>
     </form>
   </dialog>
   <dialog id="confirmReroll">
