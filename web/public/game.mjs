@@ -2,7 +2,6 @@
 // Einheit: 1 Rasterfeld. Alle Positionen passen zu img/tisch_N.svg.
 export const STATS = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
 export const ORDER = ['STR', 'CHA', 'DEX', 'WIS', 'CON', 'INT'];
-export const BACKWARD = ['CHA', 'WIS', 'INT']; // hier wählt der letzte Spieler zuerst
 export const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 export const DICE_PER_PLAYER = 13;
 
@@ -44,11 +43,12 @@ const coins = n => LETTERS.slice(0, n).flatMap(p => STATS.flatMap((s, r) =>
 const newCard = () => ({ owner: null, ready: false, name: '', klasse: '', targets: Array(6).fill('10'), roll: null, swaps: [false, false] });
 
 // Ein Tisch beginnt als Lobby. Karten heißen immer A, B, C ... ohne Lücken, info[p].owner ist das Gerät dahinter.
-export const newGame = () => ({ phase: 'lobby', n: 0, rev: 0, pieces: [], order: [...ORDER], players: [], step: 0, turn: 0, done: false, info: {} });
+export const newGame = () => ({ phase: 'lobby', n: 0, rev: 0, pieces: [], order: [...ORDER], players: [], step: 0, turn: 0, done: false, info: {}, fixed: { order: true, players: true } });
 
 // Ergänzt, was älteren gespeicherten Tischen fehlt
 export function upgrade(g) {
   g.phase ??= 'play';
+  g.fixed ??= { order: true, players: true };
   for (const p of g.players) g.info[p] = { ...newCard(), ready: true, ...g.info[p] };
   return g;
 }
@@ -70,9 +70,11 @@ function deal(g) {
 export const locKey = d => (d.p ? `${d.p}${d.r}${d.c}` : 'pool');
 export const at = (g, p, r, c) => g.pieces.find(d => d.p === p && d.r === r && d.c === c);
 export const waiting = g => g.players.filter(p => !g.info[p].roll).sort();
-export const currentStat = g => g.order[g.step < 6 ? g.step : 11 - g.step];
+const place = g => (g.step < 6 ? g.step : 11 - g.step); // Platz 0 bis 5, Runde 2 läuft zurück
+export const currentStat = g => g.order[place(g)];
 
-export const isBackward = g => BACKWARD.includes(currentStat(g));
+// Auf Platz 2, 4 und 6 wählt der letzte Spieler zuerst, egal welcher Wert dort liegt
+export const isBackward = g => place(g) % 2 === 1;
 const firstTurn = g => (isBackward(g) ? g.n - 1 : 0);
 const lastTurn = g => g.n - 1 - firstTurn(g);
 
@@ -278,11 +280,18 @@ const PLAY = {
     }
   },
   order(g, { from, to }) {
-    const fresh = g.turn === firstTurn(g);
+    if (g.fixed.order) refuse('Die Reihenfolge der Werte ist gesperrt.');
     swap(g.order, int(from, 0, 5), int(to, 0, 5));
-    if (fresh) g.turn = firstTurn(g);
   },
-  players(g, { from, to }) { swap(g.players, int(from, 0, g.n - 1), int(to, 0, g.n - 1)); },
+  players(g, { from, to }) {
+    if (g.fixed.players) refuse('Die Zugreihenfolge ist gesperrt.');
+    swap(g.players, int(from, 0, g.n - 1), int(to, 0, g.n - 1));
+  },
+  // Schloss für die Karten einer Reihenfolge, damit niemand sie aus Versehen verschiebt
+  fix(g, { what, value }) {
+    if (!['order', 'players'].includes(what) || typeof value !== 'boolean') refuse('Ungültige Eingabe.');
+    g.fixed[what] = value;
+  },
   step(g, { to }) { g.step = int(to, 0, 11); g.turn = firstTurn(g); g.done = false; },
   turn(g, { to }) { g.turn = int(to, 0, g.n - 1); g.done = false; },
   next: advance,

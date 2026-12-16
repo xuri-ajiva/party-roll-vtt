@@ -37,7 +37,7 @@ for (const n of [2, 3, 4, 5, 6]) test(`volle Partie mit ${n} Spielern`, () => {
   const order = ['STR', 'CHA', 'DEX', 'WIS', 'CON', 'INT'];
   assert.deepEqual(seen.map(e => e.s), [...order, ...order.toReversed()]);
   const fwd = g.players.join(''), bwd = g.players.toReversed().join('');
-  for (const e of seen) assert.equal(e.who, ['CHA', 'WIS', 'INT'].includes(e.s) ? bwd : fwd, e.s);
+  for (const e of seen) assert.equal(e.who, [1, 3, 5, 6, 8, 10].includes(e.step) ? bwd : fwd, `Schritt ${e.step + 1}`);
   assert.equal(pool(g).length, 0, 'nur gesperrte Würfel bleiben übrig');
   for (const p of g.players) for (let r = 0; r < 6; r++) assert.ok(total(g, p, r).full);
   for (let i = 0; i < 12 * n; i++) apply(g, { t: 'prev' });
@@ -157,6 +157,23 @@ test('Neu würfeln vor dem ersten gewählten Würfel', () => {
   apply(h, { t: 'roll', p: 'A' }, () => 2);
   apply(h, { t: 'reroll', p: 'A' }, () => 3); // B fehlt noch, also ist nichts gesperrt
   assert.equal(locked(h).length, 0);
+});
+
+test('Schloss für die Reihenfolgen, rückwärts hängt am Platz', () => {
+  const g = rolled(3), order = { t: 'order', from: 0, to: 1 }, players = { t: 'players', from: 0, to: 2 };
+  assert.throws(() => apply(g, order), Refused);
+  assert.throws(() => apply(g, players), Refused);
+  apply(g, { t: 'fix', what: 'order', value: false });
+  apply(g, order);
+  assert.deepEqual(g.order.slice(0, 2), ['CHA', 'STR']);
+  assert.deepEqual([target(g).p, target(g).r], ['A', STATS.indexOf('CHA')], 'Platz 1 läuft vorwärts, auch mit CHA');
+  for (let i = 0; i < 3; i++) apply(g, { t: 'next' });
+  assert.deepEqual([target(g).p, target(g).r], ['C', STATS.indexOf('STR')], 'Platz 2 läuft rückwärts, auch mit STR');
+  assert.throws(() => apply(g, players), Refused, 'eigenes Schloss');
+  apply(g, { t: 'fix', what: 'players', value: false });
+  apply(g, players);
+  assert.deepEqual(g.players, ['C', 'B', 'A']);
+  for (const op of [{ what: 'x', value: true }, { what: 'order', value: 1 }, {}]) assert.throws(() => apply(g, { t: 'fix', ...op }), Refused);
 });
 
 test('ungültige Züge werden abgelehnt und ändern nichts', () => {

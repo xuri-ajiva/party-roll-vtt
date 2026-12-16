@@ -168,11 +168,14 @@ function build(n) {
       f.marks.push(m);
     }
   }
-  for (const s of G.STATS) {
-    const c = piece(`c:${s}`, 'wert', `wert_${s}`, 2, 10, `Karte ${s}`);
-    if (G.BACKWARD.includes(s)) c.append(make('span', 'back', '◀ rückwärts'));
-  }
+  for (const s of G.STATS) piece(`c:${s}`, 'wert', `wert_${s}`, 2, 10, `Karte ${s}`);
   for (const p of G.LETTERS.slice(0, n)) piece(`p:${p}`, 'spieler', `spieler_${p}`, 2, 15, `Spielerkarte ${p}`).append(document.createElement('span'));
+  ui.locks = {};
+  for (const [what, x, y] of [['order', 5.6, 8.27], ['players', 4.5, 13.27]]) {
+    const e = ui.locks[what] = add('button', 'lock', x, y);
+    e.innerHTML = '<svg width="22" height="26" viewBox="0 0 22 26" fill="none" stroke="currentColor" stroke-width="3"><path class="shackle" d="M6 12V7.5A5 5 0 0 1 16 7.5V12"/><rect x="2" y="12" width="18" height="12" rx="2.5" fill="currentColor" stroke="none"/></svg><span></span>';
+    e.onclick = () => act({ t: 'fix', what, value: !g.fixed[what] });
+  }
   ui.glow = add('div', '', 0, 0, { id: 'glow', hidden: true });
   piece('m:step', '', 'schritt', 3, 9, 'Schrittmarke');
   piece('m:turn', '', 'am_zug', 3, 14, 'Zugmarke');
@@ -298,6 +301,7 @@ function render(first) {
   }
   showStatus();
   showSeats();
+  showLocks();
   select(sel);
   if (first) { void stage.offsetWidth; stage.classList.remove('still'); }
 }
@@ -314,6 +318,19 @@ function showStatus() {
   $('reset').disabled = guest;
   $('next').disabled = guest || g.done || !!w.length;
   $('prev').disabled = guest || !!w.length || (!g.done && !g.step && !g.turn);
+}
+const ROWS = { order: ['c:', 'Werte'], players: ['p:', 'Spieler'] };
+const fixedRow = key => Object.keys(ROWS).find(w => g.fixed[w] && key.startsWith(ROWS[w][0]));
+function showLocks() {
+  for (const [what, e] of Object.entries(ui.locks)) {
+    const on = g.fixed[what];
+    e.disabled = !g.players.some(owns);
+    e.classList.toggle('open', !on);
+    e.lastChild.textContent = on ? 'gesperrt' : 'offen';
+    e.ariaLabel = `Reihenfolge der ${ROWS[what][1]} ${on ? 'entsperren' : 'sperren'}`;
+    e.title = on ? 'Entsperren, um Karten zu verschieben' : 'Sperren, damit niemand Karten verschiebt';
+  }
+  for (const [key, e] of els) if (!isDie(key)) e.classList.toggle('fixed', !!fixedRow(key));
 }
 // Für Offline-Spieler darf jeder ziehen. Wer ihre Karte behalten will, zum Beispiel an einem neuen Gerät, übernimmt sie.
 function showSeats() {
@@ -366,10 +383,11 @@ view.addEventListener('pointerdown', e => {
   view.setPointerCapture(e.pointerId);
   if (pointers.size === 2) { if (held) cancelHeld(); pan = null; return; }
   const el = e.target.closest('.piece'), pt = toTable(e);
-  if (el && !held && g.players.some(owns)) {
+  const fixed = !!el && !!fixedRow(el.dataset.key); // gesperrte Karten verhalten sich wie der Tisch
+  if (el && !fixed && !held && g.players.some(owns)) {
     const key = el.dataset.key, pos = home(key);
     held = { key, el, id: e.pointerId, dx: pt.x - pos.x, dy: pt.y - pos.y, sx: e.clientX, sy: e.clientY, moving: false, from: isDie(key) ? G.locKey(dieOf(key)) : undefined };
-  } else if (!held) pan = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false };
+  } else if (!held) pan = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, fixed };
 });
 view.addEventListener('pointermove', e => {
   const prev = pointers.get(e.pointerId), now = { x: e.clientX, y: e.clientY };
@@ -449,6 +467,7 @@ async function up(e) {
     if (held === h) held = null;
     render();
   } else if (pan?.id === e.pointerId) {
+    if (!pan.moved && !sel && pan.fixed) toast('Die Reihenfolge ist gesperrt. Das Schloss daneben öffnet sie.');
     if (!pan.moved && sel && e.type === 'pointerup') { const k = sel; select(null); drop(k, pt.x - .5, pt.y - .5, pt.x, pt.y); }
     pan = null;
   }

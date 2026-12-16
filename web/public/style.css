@@ -72,7 +72,10 @@ header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; pad
 .piece.wert { width: 300px; height: 200px; }
 .piece.spieler { width: 300px; height: 100px; }
 .piece.spieler span { position: absolute; left: 94px; right: 18px; top: 23px; font-size: 32px; line-height: 48px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
-.piece.wert .back { position: absolute; left: 113px; top: 150px; font-size: 19px; line-height: 24px; color: #8a5400; pointer-events: none; }
+.piece.fixed { cursor: inherit; }
+.lock { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; font-size: 22px; color: var(--muted); background: none; }
+.lock.open { color: var(--ink); background: var(--amber); border-color: var(--amber); }
+.lock.open .shackle { transform: translateY(-3px) rotate(-18deg); transform-origin: 6px 12px; }
 .piece.locked { filter: grayscale(1); opacity: .3; pointer-events: none; }
 .luck { width: 300px; height: 86px; padding: 2px 12px 0; font-size: 28px; line-height: 38px; color: var(--text); white-space: nowrap; transition: left .28s ease-out; }
 .luck.pool { width: 560px; font-size: 30px; }

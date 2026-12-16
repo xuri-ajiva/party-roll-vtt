@@ -159,6 +159,9 @@ def board(n=6):
         b.append(rect(x + 8, 908, 284, 182, 18, WELL, LINE, 2, "10 8"))
         for y, num in ((800, k + 1), (1100, 12 - k)):
             b += [circ(x + 150, y + 48, 40, WELL, LINE), centered(str(num), x + 150, y + 48, 36, MUTED)]
+            if WEB and k % 2: # auf diesen Plätzen wählt der letzte Spieler zuerst
+                ty = y - 3 if y < 1000 else y + 112
+                b += [path(f"M{x + 102} {ty - 16}V{ty}L{x + 88} {ty - 8}Z", fill=AMBER), text("rückwärts", x + 110, ty, 22, AMBER, "bold")]
         if k < 5: b += [arrow(x + 204, x + 396, 848), arrow(x + 396, x + 204, 1148)]
     b += [path("M1804 848H1920A30 30 0 0 1 1950 878V1118A30 30 0 0 1 1920 1148H1804M1814 1139L1804 1148L1814 1157", AMBER, 4),
           text("Zugreihenfolge", 104, 1268, 34, TEXT, "bold"),
@@ -179,7 +182,7 @@ STEPS = [("Bogen nehmen", "Jeder nimmt einen Bogen und trägt Name und Klasse ei
          ("Zusammenrechnen", "Alle vier Ziffern eines Werts addieren, Maximalwert beachten.")]
 STEPS_WEB = {2: "Jeder klickt auf 13W6. Danach werden die schlechtesten Würfel gesperrt, einer pro Spieler.",
              3: "Spielerkarten in die Zugreihenfolge ziehen.",
-             4: "Reihum einen Würfel ins markierte Feld ziehen. Bei CHA, WIS und INT in umgekehrter Reihenfolge.",
+             4: "Reihum einen Würfel ins markierte Feld ziehen. Auf Platz 2, 4 und 6 in umgekehrter Reihenfolge.",
              5: "Optional: eine Ziffer auf die eines anderen eigenen Werts ziehen.",
              6: "Optional: eine Ziffer auf die eines Mitspielers ziehen.",
              7: "Der Tisch addiert die vier Ziffern jedes Werts selbst."}
