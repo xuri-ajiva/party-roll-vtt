@@ -155,8 +155,8 @@ function build(n) {
     }
     f.roll = add('button', 'roll primary', s.x + .2, s.y + 1.22, { textContent: '13W6 würfeln', ariaLabel: `13W6 würfeln für Spieler ${p}` });
     f.roll.onclick = () => { f.roll.disabled = true; act({ t: 'roll', p }).then(() => { f.roll.disabled = false; }); };
-    f.rolled = add('p', 'rolled', s.x + .2, s.y + 1.26);
-    f.reroll = add('button', 'reroll', s.x + 2.15, s.y + 1.12, { textContent: 'Neu würfeln', ariaLabel: `Neu würfeln für Spieler ${p}` });
+    f.rolled = add('p', 'rolled', s.x + .2, s.y + 1.08);
+    f.reroll = add('button', 'reroll', s.x + .2, s.y + 1.48, { textContent: 'Neu würfeln', ariaLabel: `Neu würfeln für Spieler ${p}` });
     f.reroll.onclick = () => askReroll(p);
     f.grand = add('p', 'grand', s.x + 3.9, s.y + 1.06);
     f.luck = luckBox('luck', 2, 16);
@@ -289,7 +289,12 @@ function render(first) {
     f.rolled.hidden = !i.roll && own;
     f.reroll.hidden = !own || !G.canReroll(g, p);
     if (!i.roll) f.rolled.textContent = online.has(i.owner) ? 'würfelt noch' : 'Offline';
-    if (i.roll) f.rolled.replaceChildren(...i.roll.map((c, k) => Object.assign(document.createElement('span'), { textContent: `${c}×${k + 1}` })));
+    else if (f.rolled.dataset.roll !== `${i.roll}` || !f.rolled.firstElementChild) f.rolled.replaceChildren(...i.roll.map((c, k) => {
+      const e = make('span', '', `${c}×`);
+      e.append(Object.assign(img(`wuerfel_${k + 1}`), { alt: k + 1 }));
+      return e;
+    }));
+    f.rolled.dataset.roll = i.roll ?? '';
     showGrand(f.grand, p);
     const bonus = g.rules.targets && bonusFor(g, p);
     f.targets.forEach((e, r) => {

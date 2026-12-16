@@ -113,7 +113,9 @@ header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; pad
 .roll { width: 176px; height: 62px; font-size: 25px; padding: 0; border-radius: 12px; }
 .reroll { height: 44px; padding: 0 12px; font-size: 20px; }
 .rolled { width: 186px; font-size: 20px; line-height: 27px; color: var(--ink2); margin: 0; }
-.rolled span { display: inline-block; width: 62px; }
+.rolled:has(span) { display: grid; grid-template-columns: repeat(6, 1fr); width: 372px; }
+.rolled span { display: grid; grid-template-columns: 1fr 31px; gap: 2px; align-items: center; line-height: 31px; text-align: right; font-variant-numeric: tabular-nums; }
+#stage .rolled img { width: 31px; height: 31px; }
 .goal { width: 92px; height: 46px; padding: 0 4px; border: 2px solid transparent; border-bottom-color: #a8bab3; background: none; color: var(--ink); font-size: 28px; text-align: center; border-radius: 6px 6px 0 0; user-select: text; -webkit-user-select: text; }
 .goal::placeholder { color: #6d827c; font-size: 22px; }
 .hint { width: 92px; margin: 0; text-align: center; font-size: 19px; line-height: 26px; color: var(--ink2); white-space: nowrap; }
