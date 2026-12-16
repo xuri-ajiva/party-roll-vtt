@@ -45,11 +45,14 @@ const coins = n => LETTERS.slice(0, n).flatMap(p => STATS.flatMap((s, r) =>
 const newCard = () => ({ owner: null, ready: false, name: '', klasse: '', targets: Array(6).fill('10'), roll: null, swaps: [false, false] });
 
 // Ein Tisch beginnt als Lobby. Karten heißen immer A, B, C ... ohne Lücken, info[p].owner ist das Gerät dahinter.
-export const newGame = () => ({ phase: 'lobby', n: 0, rev: 0, pieces: [], order: [...ORDER], players: [], step: 0, turn: 0, done: false, info: {}, fixed: { order: true, players: true } });
+// Schalter des Tischs, einstellbar in der Lobby. targets: Wunschwerte eintragen, auto: automatisches Wählen erlauben
+const RULES = { targets: true, auto: false };
+export const newGame = () => ({ phase: 'lobby', n: 0, rev: 0, pieces: [], order: [...ORDER], players: [], step: 0, turn: 0, done: false, info: {}, fixed: { order: true, players: true }, rules: { ...RULES } });
 
 // Ergänzt, was älteren gespeicherten Tischen fehlt
 export function upgrade(g) {
   g.phase ??= 'play';
+  g.rules = { ...RULES, ...g.rules };
   g.fixed ??= { order: true, players: true };
   for (const p of g.players) g.info[p] = { ...newCard(), ready: true, ...g.info[p] };
   return g;
@@ -118,7 +121,7 @@ export const grandTotal = (g, p) => g.pieces.reduce((a, d) => a + (d.p === p ? d
 // Das Feld ist frei beschreibbar ("14", "min 12", "egal"). Die erste Zahl darin zählt als Ziel.
 export const wanted = (g, p, r) => {
   const m = g.info[p].targets[r].match(/\d+/);
-  return m ? +m[0] : null;
+  return m && g.rules?.targets !== false ? +m[0] : null;
 };
 // Vergleich für einen Wert: state 'open' (noch Felder frei), 'hard' (frei, aber nicht mehr genau erreichbar),
 // 'low', 'ok' oder 'high'; diff: was noch fehlt bzw. wie weit die Summe daneben liegt
@@ -213,7 +216,10 @@ const ANYTIME = {
     if (!['name', 'klasse'].includes(field)) refuse('Ungültige Eingabe.');
     edit(g, p, ctx)[field] = text(value, 24);
   },
-  target(g, { p, r, value }, ctx) { edit(g, p, ctx).targets[int(r, 0, 5)] = text(value, 8); },
+  target(g, { p, r, value }, ctx) {
+    if (!g.rules.targets) refuse('An diesem Tisch gibt es keine Wunschwerte.');
+    edit(g, p, ctx).targets[int(r, 0, 5)] = text(value, 8);
+  },
   // Verwaiste Karten lassen sich ganz übernehmen, zum Beispiel nach einem Gerätewechsel
   claim(g, { p }, { by, online }) {
     const i = card(g, p);
@@ -238,6 +244,10 @@ const LOBBY = {
     g.info = Object.fromEntries(rest.map((i, k) => [LETTERS[k], i]));
   },
   ready(g, { p, value }, { by }) { own(g, p, by).ready = value === true; },
+  rule(g, { what, value }) {
+    if (!['targets', 'auto'].includes(what) || typeof value !== 'boolean') refuse('Ungültige Eingabe.');
+    g.rules[what] = value;
+  },
 };
 const PLAY = {
   roll(g, { p }, ctx) {

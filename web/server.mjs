@@ -85,6 +85,7 @@ function checkStart(code, room) {
 const playing = g => g.phase === 'play' && !waiting(g).length;
 function startAuto(code, room, by) {
   if (room.auto) return;
+  if (!room.game.rules.auto) throw new Refused('Automatisches Wählen ist an diesem Tisch aus. Einschalten könnt ihr es in der Lobby.');
   if (!playing(room.game)) throw new Refused('Dafür müssen erst alle würfeln.');
   const todo = plan(room.game);
   if (!todo.length) throw new Refused('Es sind schon alle Würfel verteilt.');

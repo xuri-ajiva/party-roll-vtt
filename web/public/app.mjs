@@ -238,6 +238,7 @@ function showDemand(e, d) {
     + (d.open ? ` ${d.open === 1 ? 'Ein Wert ohne Ziel zählt' : `${d.open} Werte ohne Ziel zählen`} nicht mit.` : '');
 }
 function render(first) {
+  stage.classList.toggle('nogoals', !g.rules.targets);
   stage.classList.toggle('still', !!first); // beim Laden nichts einfliegen lassen
   const ids = new Set(g.pieces.map(d => d.id));
   let fresh = 0;
@@ -290,7 +291,7 @@ function render(first) {
     if (!i.roll) f.rolled.textContent = online.has(i.owner) ? 'würfelt noch' : 'Offline';
     if (i.roll) f.rolled.replaceChildren(...i.roll.map((c, k) => Object.assign(document.createElement('span'), { textContent: `${c}×${k + 1}` })));
     showGrand(f.grand, p);
-    const bonus = bonusFor(g, p);
+    const bonus = g.rules.targets && bonusFor(g, p);
     f.targets.forEach((e, r) => {
       setText(e, i.targets[r]);
       const c = G.compare(g, p, r);
@@ -341,6 +342,7 @@ function showStatus() {
   }
   const guest = !g.players.some(owns);
   $('reset').disabled = guest;
+  $('auto').hidden = !g.rules.auto;
   $('auto').textContent = auto ? 'Automatik stoppen' : 'Automatisch wählen';
   $('auto').classList.toggle('primary', auto);
   $('auto').disabled = guest || (!auto && (!!w.length || !g.pieces.some(d => !d.p && !d.locked)));

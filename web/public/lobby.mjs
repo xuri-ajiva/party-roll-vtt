@@ -2,7 +2,7 @@
 import * as G from './game.mjs';
 import { bindField, COLORS, make, num, setText, store } from './ui.mjs';
 const $ = id => document.getElementById(id);
-const PROFILE = 'party-roll-card';
+const PROFILE = 'party-roll-card', RULES = ['targets', 'auto'];
 
 let g, act, you, online = new Set(), tiles, draft, extra = false, startsAt = 0;
 
@@ -76,6 +76,7 @@ export function initLobby(actions) {
     renderLobby();
     draft.name.focus();
   };
+  for (const what of RULES) $(`rule-${what}`).onchange = e => act({ t: 'rule', what, value: e.target.checked });
   setInterval(() => { if (startsAt && g?.phase === 'lobby') showStatus(); }, 200);
 }
 export function setCountdown(ms) { startsAt = ms ? performance.now() + ms : 0; if (g?.phase === 'lobby') showStatus(); }
@@ -114,6 +115,11 @@ export function renderLobby(state = g, id = you, ids = online) {
     t.side.dataset.t = !own && !mine.length ? 'claim' : 'leave';
     t.side.textContent = own ? 'Verlassen' : mine.length ? 'Entfernen' : 'Übernehmen';
   }
+  for (const what of RULES) {
+    $(`rule-${what}`).checked = g.rules[what];
+    $(`rule-${what}`).disabled = !mine.length;
+  }
+  $('cards').classList.toggle('nogoals', !g.rules.targets);
   const full = g.players.length >= G.LETTERS.length;
   draft.el.hidden = full || (mine.length > 0 && !extra);
   draft.side.hidden = !mine.length;

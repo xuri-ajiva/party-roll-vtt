@@ -32,6 +32,13 @@ button.primary:hover { background: #f7c76d; }
 .lobbyhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 28px; margin-bottom: 24px; }
 .lobbyhead h1 { font: 700 34px/1.2 "Noto Serif", Georgia, serif; margin: 0; }
 .lobbyhead p { flex: 1 1 320px; margin: 0; font-size: 19px; color: var(--amber); }
+#rules { display: flex; flex-wrap: wrap; gap: 10px 40px; margin: 0 0 24px; padding: 0; border: 0; }
+#rules legend { position: absolute; clip-path: inset(50%); }
+#rules label { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; font-size: 18px; line-height: 1.35; }
+#rules input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--amber); cursor: inherit; }
+#rules label:has(:disabled) { cursor: default; }
+#rules small { display: block; font-size: 15px; color: var(--muted); }
+.nogoals :is(.goals, .cardsum, .goal, .hint) { display: none; }
 #cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 20px; }
 .card { background: #e3eae5; color: var(--ink); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
 .card.mine { outline: 3px solid var(--amber); outline-offset: 3px; }

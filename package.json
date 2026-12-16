@@ -8,6 +8,7 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "start": "node web/server.mjs",
+    "dev": "node --watch-path=web/public --watch-path=web/server.mjs web/server.mjs",
     "test": "node --test web/test.mjs"
   }
 }

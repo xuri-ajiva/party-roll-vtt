@@ -202,6 +202,29 @@ test('Automatik: Plan passt auf die freien Felder und erfüllt Wünsche', () => 
   assert.deepEqual([b.two, b.one], [0, 2]);
 });
 
+test('Schalter für Wunschwerte und Automatik', () => {
+  const g = newGame();
+  apply(g, { t: 'join', ...card, klasse: 'Magier' }, null, 'uA');
+  apply(g, { t: 'join', ...card }, null, 'uB');
+  assert.deepEqual(g.rules, { targets: true, auto: false });
+  assert.throws(() => apply(g, { t: 'rule', what: 'auto', value: true }, null, 'x'), Refused, 'nur mit Karte');
+  for (const op of [{ what: 'x', value: true }, { what: 'auto', value: 1 }, {}]) assert.throws(() => apply(g, { t: 'rule', ...op }), Refused);
+  apply(g, { t: 'rule', what: 'targets', value: false });
+  apply(g, { t: 'rule', what: 'auto', value: true });
+  assert.throws(() => apply(g, { t: 'target', p: 'A', r: 0, value: '18' }), Refused);
+  assert.equal(wishes(g).slots, 0);
+  for (const p of ['A', 'B']) apply(g, { t: 'ready', p, value: true });
+  start(g);
+  assert.throws(() => apply(g, { t: 'rule', what: 'auto', value: false }), Refused, 'nur in der Lobby');
+  for (const p of ['A', 'B']) apply(g, { t: 'roll', p }, seq([1, 2, 3, 4, 5, 6]));
+  assert.equal(demand(g), null);
+  assert.equal(compare(g, 'A', 0), null);
+  assert.deepEqual(aims(g, 'A').map(a => a.main), [false, false, false, true, false, false], 'Automatik geht dann nach der Klasse');
+  const old = JSON.parse(JSON.stringify(g));
+  delete old.rules;
+  assert.deepEqual(upgrade(old).rules, { targets: true, auto: false });
+});
+
 test('ungültige Züge werden abgelehnt und ändern nichts', () => {
   const g = rolled(3), coin = at(g, 'A', 0, 0), die = pool(g)[0], dead = locked(g)[0], before = JSON.stringify(g);
   for (const op of [
