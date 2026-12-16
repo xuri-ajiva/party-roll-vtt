@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Party Roll</title>
+<link rel="icon" href="img/wuerfel_6.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body>
+<main id="start" hidden>
+  <div class="intro">
+    <h1>Party Roll</h1>
+    <p>Attributswerte gemeinsam auswürfeln: alle Würfel kommen in einen Pool, und ihr sucht sie euch reihum aus.</p>
+    <fieldset>
+      <legend>Wie viele Spieler?</legend>
+      <div class="count">
+        <label><input type="radio" name="n" value="3"><span>3</span></label>
+        <label><input type="radio" name="n" value="4" checked><span>4</span></label>
+        <label><input type="radio" name="n" value="5"><span>5</span></label>
+        <label><input type="radio" name="n" value="6"><span>6</span></label>
+      </div>
+    </fieldset>
+    <button id="create" class="primary">Tisch öffnen</button>
+    <p id="startError" role="alert"></p>
+  </div>
+  <img id="preview" src="img/tisch_4.svg" alt="">
+</main>
+
+<div id="game" hidden>
+  <header>
+    <p id="status" aria-live="polite"></p>
+    <div class="tools">
+      <button id="prev">Zurück</button>
+      <button id="next">Weiter</button>
+      <span class="gap"></span>
+      <button id="fit">Alles zeigen</button>
+      <button id="link">Link kopieren</button>
+      <button id="reset">Neu starten</button>
+    </div>
+  </header>
+  <div id="view"><div id="stage"></div></div>
+  <p id="toast" role="status"></p>
+  <dialog id="confirm">
+    <form method="dialog">
+      <h2>Neu starten?</h2>
+      <p>Alle Würfel verschwinden für alle am Tisch. Namen und Reihenfolge bleiben.</p>
+      <div><button value="no">Abbrechen</button><button value="yes" class="primary">Neu starten</button></div>
+    </form>
+  </dialog>
+</div>
+</body>
+</html>
