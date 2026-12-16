@@ -1,6 +1,7 @@
 import * as G from './game.mjs';
+import { makeGhosts } from './ghosts.mjs';
 import { bonusFor } from './optimizer.mjs';
-import { initLobby, renderLobby, setCountdown } from './lobby.mjs';
+import { initLobby, renderLobby, resetLobby, setCountdown } from './lobby.mjs';
 import { bindField, COLORS, make, num, setText, store } from './ui.mjs';
 const $ = id => document.getElementById(id), U = 100;
 // Geheimes Token dieses Geräts. Der Server macht daraus die öffentliche Kennung "you".
@@ -47,6 +48,7 @@ async function open() {
   lost = false;
   code = location.hash.slice(1);
   g = sel = held = null;
+  resetLobby();
   setCountdown(0);
   if (!/^[\w-]{8}$/.test(code)) return showStart(code ? 'Der Link ist unvollständig.' : '');
   try { ({ you } = await post(`api/rooms/${code}`, { t: 'hello' })); }
@@ -82,14 +84,14 @@ function connect() {
     const m = JSON.parse(e.data);
     if (lost) { lost = false; toast('Wieder verbunden.'); }
     if (m.t === 'state') onState(m.game);
-    else if (m.t === 'online') { online = new Set(m.ids); refresh(); }
+    else if (m.t === 'online') { online = new Set(m.ids); ghosts.keep(online); refresh(); }
     else if (m.t === 'starting') setCountdown(m.ms);
     else if (m.t === 'auto') {
       auto = m.on;
       if (m.finished) toast('Fertig verteilt. Tauschen könnt ihr jetzt noch selbst.');
       refresh();
     }
-    else if (m.t === 'ptr' && m.by !== you && g?.phase === 'play') remotePointer(m);
+    else if (m.t === 'ptr' && m.by !== you && g?.phase === 'play') (m.ghost ? ghosts.point(m) : remotePointer(m));
   };
   events.onerror = () => {
     if (!lost) toast('Verbindung verloren. Neuer Versuch läuft.');
@@ -136,6 +138,7 @@ function build(n) {
   stage.replaceChildren();
   els = new Map();
   cursors.clear();
+  ghosts.clear();
   ui = {};
   const { w, h } = G.tableSize(n);
   Object.assign(stage.style, { width: w * U + 'px', height: h * U + 'px' });
@@ -194,13 +197,8 @@ function build(n) {
 const nameOf = p => g.info[p].name.trim() || `Spieler ${p}`;
 const isDie = key => !key.includes(':');
 const dieOf = key => g.pieces.find(d => d.id === key);
-function home(key) { // Ruheposition eines Teils laut Zustand
-  if (key === 'm:step') return G.stepPos(g.step);
-  if (key === 'm:turn') return G.turnPos(g.n, g.turn);
-  if (key.startsWith('c:')) return G.cardPos(g.order.indexOf(key.slice(2)));
-  if (key.startsWith('p:')) return G.playerPos(g.n, g.players.indexOf(key.slice(2)));
-  return G.piecePos(g.n, dieOf(key));
-}
+const home = key => G.homePos(g, key); // Ruheposition eines Teils laut Zustand
+const haunting = () => g.phase === 'play' && g.rules.ghosts && !g.players.some(owns); // ich bin ein Geist
 const HINT = {
   open: c => `noch ${c.diff}`, hard: c => (c.diff < c.free ? `${c.free - c.diff} zu viel` : `noch ${c.diff}`),
   low: c => `${c.diff} zu wenig`, high: c => `${-c.diff} zu viel`, ok: () => 'passt',
@@ -261,7 +259,7 @@ function render(first) {
       if (sel === key) sel = null;
       continue;
     }
-    if (held?.key === key && held.moving) continue;
+    if (held?.key === key && held.moving && !held.ghost) continue;
     e.classList.remove('remote');
     const pos = home(key);
     if (auto && isDie(key) && e.style.left !== pos.x * U + 'px') { // Automatik: Würfel hüpft sichtbar an seinen Platz
@@ -370,8 +368,12 @@ function showLocks() {
 // Für Offline-Spieler darf jeder ziehen. Wer ihre Karte behalten will, zum Beispiel an einem neuen Gerät, übernimmt sie.
 function showSeats() {
   const free = g.players.filter(p => !owns(p) && !online.has(g.info[p].owner)), guest = !g.players.some(owns);
+  const seats = new Set(g.players.map(p => g.info[p].owner)), others = [...online].filter(id => !seats.has(id) && id !== you).length;
+  $('ghosts').hidden = !others || !g.rules.ghosts;
+  $('ghosts').textContent = others === 1 ? '1 Geist schaut zu' : `${others} Geister schauen zu`;
   $('seats').hidden = !free.length && !guest;
-  $('seats').replaceChildren(guest ? (free.length ? 'Du schaust zu. Offline:' : 'Du schaust zu.') : 'Offline, jeder kann für sie spielen:', ...free.map(p => {
+  $('ghostField').hidden = !haunting();
+  $('freeSeats').replaceChildren(guest && !haunting() ? 'Du schaust zu.' : '', free.length ? (guest ? ' Offline:' : 'Offline, jeder kann für sie spielen:') : '', ...free.map(p => {
     const e = make('button', '', `${nameOf(p)} übernehmen`);
     e.onclick = () => act({ t: 'claim', p });
     return e;
@@ -418,10 +420,10 @@ view.addEventListener('pointerdown', e => {
   view.setPointerCapture(e.pointerId);
   if (pointers.size === 2) { if (held) cancelHeld(); pan = null; return; }
   const el = e.target.closest('.piece'), pt = toTable(e);
-  const fixed = !!el && !!fixedRow(el.dataset.key); // gesperrte Karten verhalten sich wie der Tisch
-  if (el && !fixed && !held && g.players.some(owns)) {
+  const fixed = !!el && !haunting() && !!fixedRow(el.dataset.key); // gesperrte Karten verhalten sich wie der Tisch
+  if (el && !fixed && !held && (g.players.some(owns) || haunting())) {
     const key = el.dataset.key, pos = home(key);
-    held = { key, el, id: e.pointerId, dx: pt.x - pos.x, dy: pt.y - pos.y, sx: e.clientX, sy: e.clientY, moving: false, from: isDie(key) ? G.locKey(dieOf(key)) : undefined };
+    held = { key, el, id: e.pointerId, dx: pt.x - pos.x, dy: pt.y - pos.y, sx: e.clientX, sy: e.clientY, moving: false, ghost: haunting(), from: isDie(key) ? G.locKey(dieOf(key)) : undefined };
   } else if (!held) pan = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, fixed };
 });
 view.addEventListener('pointermove', e => {
@@ -438,13 +440,15 @@ view.addEventListener('pointermove', e => {
     if (!held.moving) {
       held.moving = true;
       select(null);
-      held.el.classList.add('held');
-      held.el.style.zIndex = 999;
+      if (!held.ghost) { held.el.classList.add('held'); held.el.style.zIndex = 999; }
     }
     const pt = toTable(e);
     held.x = pt.x - held.dx;
     held.y = pt.y - held.dy;
-    place(held.el, held.x, held.y);
+    if (held.ghost) {
+      Object.assign(held, G.tether(home(held.key), held.x, held.y));
+      ghosts.lift(you, held.key, held.x, held.y);
+    } else place(held.el, held.x, held.y);
   } else if (pan?.id === e.pointerId) {
     if (Math.hypot(now.x - pan.sx, now.y - pan.sy) > 6) { pan.moved = true; view.classList.add('pan'); }
     cam.x += now.x - pan.x;
@@ -464,12 +468,14 @@ function pump() {
     .then(() => new Promise(r => setTimeout(r, 70 - (performance.now() - t)))).then(() => { flight = null; if (ptr) pump(); });
 }
 view.addEventListener('pointermove', e => {
-  if (g?.phase !== 'play' || !g.players.some(owns)) return;
+  if (g?.phase !== 'play' || !(g.players.some(owns) || haunting())) return;
+  if (haunting()) return haunt(toTable(e));
   sendPointer({ ...toTable(e), ...(held?.moving && { key: held.key, kx: held.x, ky: held.y }) });
 });
-view.addEventListener('pointerleave', () => { if (g?.phase === 'play' && g.players.some(owns)) sendPointer({}); });
+view.addEventListener('pointerleave', () => { if (g?.phase === 'play' && haunting()) haunt({}); else if (g?.phase === 'play' && g.players.some(owns)) sendPointer({}); });
 
 function cancelHeld() {
+  if (held.ghost) return letGo();
   const { key, el } = held;
   el.classList.remove('held');
   held = null;
@@ -477,12 +483,24 @@ function cancelHeld() {
   const { x, y } = home(key);
   sendPointer({ key, kx: x, ky: y });
 }
+// ---------- Geist: zeigt nur etwas, verändert nichts ----------
+let hauntAt = {};
+function haunt(pt = hauntAt) {
+  hauntAt = pt;
+  sendPointer({ ...pt, name: ghostName(), ...(held?.moving && { key: held.key, kx: held.x, ky: held.y }) });
+}
+function letGo() {
+  held = null;
+  ghosts.drop(you);
+  haunt();
+}
 async function up(e) {
   if (!pointers.delete(e.pointerId)) return;
   view.classList.remove('pan');
   const pt = toTable(e);
   if (held?.id === e.pointerId) {
     const h = held;
+    if (h.ghost) return letGo();
     if (e.type === 'pointercancel') return cancelHeld();
     if (!h.moving) { // angetippt: auswählen oder den gewählten Würfel auf dieses Feld setzen
       held = null;
@@ -513,6 +531,8 @@ view.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.delta
 
 const remoteTimers = new Map();
 const cursors = new Map(); // Gerät -> Element
+const ghosts = makeGhosts({ add, place, pieceOf: key => els.get(key), homeOf: home });
+const ghostName = () => $('ghostName').value.trim();
 function remotePointer({ by, x, y, key, kx, ky }) {
   const e = els.get(key);
   if (e && kx !== null && ky !== null && held?.key !== key) {
@@ -582,5 +602,8 @@ function askReroll(p) {
 }
 addEventListener('keydown', e => { if (e.key === 'Escape') select(null); });
 
+$('ghostName').value = store.get('party-roll-ghost') ?? '';
+$('ghostName').onchange = () => store.set('party-roll-ghost', ghostName());
+$('ghostName').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 initLobby({ act });
 open();

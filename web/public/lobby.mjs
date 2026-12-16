@@ -3,9 +3,9 @@ import * as G from './game.mjs';
 import { aims } from './optimizer.mjs';
 import { bindField, COLORS, make, num, setText, store } from './ui.mjs';
 const $ = id => document.getElementById(id);
-const PROFILE = 'party-roll-card', RULES = ['targets', 'auto'];
+const PROFILE = 'party-roll-card', RULES = Object.keys(G.RULES);
 
-let g, act, you, online = new Set(), tiles, draft, extra = false, startsAt = 0;
+let g, act, you, online = new Set(), tiles, draft, extra = false, watching = false, startsAt = 0;
 
 function tile(p) { // p = null: die eigene, noch nicht beigetretene Karte
   const t = { el: make('article', 'card'), goals: [] };
@@ -59,8 +59,8 @@ export function initLobby(actions) {
   draft.klasse.value = saved.klasse ?? '';
   draft.goals.forEach((e, r) => { e.value = saved.targets?.[r] ?? '10'; });
   draft.main.textContent = 'Beitreten';
-  draft.side.textContent = 'Abbrechen';
-  draft.side.onclick = () => { extra = false; renderLobby(); };
+  draft.side.onclick = () => { if (extra) extra = false; else watching = true; renderLobby(); };
+  $('play').onclick = () => { watching = false; renderLobby(); draft.name.focus(); };
   draft.main.onclick = async () => {
     const card = draftCard();
     draft.main.disabled = true;
@@ -81,6 +81,7 @@ export function initLobby(actions) {
   for (const what of RULES) $(`rule-${what}`).onchange = e => act({ t: 'rule', what, value: e.target.checked });
   setInterval(() => { if (startsAt && g?.phase === 'lobby') showStatus(); }, 200);
 }
+export function resetLobby() { extra = watching = false; } // anderer Tisch
 export function setCountdown(ms) { startsAt = ms ? performance.now() + ms : 0; if (g?.phase === 'lobby') showStatus(); }
 
 function showStatus() {
@@ -125,8 +126,12 @@ export function renderLobby(state = g, id = you, ids = online) {
   }
   $('cards').classList.toggle('nogoals', !g.rules.targets);
   const full = g.players.length >= G.LETTERS.length;
-  draft.el.hidden = full || (mine.length > 0 && !extra);
-  draft.side.hidden = !mine.length;
+  if (mine.length) watching = false;
+  draft.el.hidden = full || watching || (mine.length > 0 && !extra);
+  draft.side.textContent = extra ? 'Abbrechen' : 'Nur zuschauen';
+  $('watch').hidden = !watching && !(full && !mine.length);
+  $('play').hidden = full;
+  $('watchText').textContent = `${full && !watching ? 'Der Tisch ist voll. ' : ''}Du schaust ${g.rules.ghosts ? 'als Geist ' : ''}zu, sobald es losgeht.`;
   $('addCard').hidden = full || !mine.length || extra;
   const w = G.wishes(g);
   $('team').textContent = w.slots ? `Alle zusammen wünschen sich ${num(w.perDie)} pro Würfel. Realistisch sind im Schnitt etwa 3,7.` : '';

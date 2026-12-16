@@ -28,6 +28,24 @@ export const playerPos = (n, i) => ({ x: 2 + playerWidth(n) * i, y: 15 });
 export const stepPos = s => (s < 6 ? { x: 3 + 3 * s, y: 9 } : { x: 3 + 3 * (11 - s), y: 12 });
 export const turnPos = (n, i) => ({ x: playerPos(n, i).x + (playerWidth(n) - 1) / 2, y: 14 });
 
+// Ruheposition eines Teils: Würfel-ID, 'c:STR', 'p:A', 'm:step' oder 'm:turn'. Unbekannte Teile ergeben null.
+export function homePos(g, key) {
+  if (key === 'm:step') return stepPos(g.step);
+  if (key === 'm:turn') return turnPos(g.n, g.turn);
+  const [kind, name] = key.split(':'), list = kind === 'c' ? g.order : g.players;
+  if (name !== undefined) return list.includes(name) ? (kind === 'c' ? cardPos(list.indexOf(name)) : playerPos(g.n, list.indexOf(name))) : null;
+  const d = g.pieces.find(e => e.id === key);
+  return d ? piecePos(g.n, d) : null;
+}
+// Geister heben nur eine Kopie an. Etwa eine Bogenlänge weit folgt sie frei, danach hält ein Gummiband sie fest.
+const GHOST_FREE = 10;
+export const GHOST_RANGE = 12;
+export function tether(home, x, y) {
+  const dx = x - home.x, dy = y - home.y, far = Math.hypot(dx, dy), give = GHOST_RANGE - GHOST_FREE;
+  const k = far > GHOST_FREE ? (GHOST_FREE + give * (1 - Math.exp((GHOST_FREE - far) / give))) / far : 1;
+  return { x: home.x + dx * k, y: home.y + dy * k };
+}
+
 // Welches Ziel liegt unter dem Punkt? 'pool', {p, r, c} oder null
 export function hit(n, x, y) {
   if (x >= 2 && x < 20 && y >= 2 && y < 8) return 'pool';
@@ -45,8 +63,9 @@ const coins = n => LETTERS.slice(0, n).flatMap(p => STATS.flatMap((s, r) =>
 const newCard = () => ({ owner: null, ready: false, name: '', klasse: '', targets: Array(6).fill('10'), roll: null, swaps: [false, false] });
 
 // Ein Tisch beginnt als Lobby. Karten heißen immer A, B, C ... ohne Lücken, info[p].owner ist das Gerät dahinter.
-// Schalter des Tischs, einstellbar in der Lobby. targets: Wunschwerte eintragen, auto: automatisches Wählen erlauben
-const RULES = { targets: true, auto: false };
+// Schalter des Tischs, einstellbar in der Lobby. targets: Wunschwerte eintragen,
+// auto: automatisches Wählen erlauben, ghosts: Zuschauer sind als Geister zu sehen
+export const RULES = { targets: true, auto: false, ghosts: true };
 export const newGame = () => ({ phase: 'lobby', n: 0, rev: 0, pieces: [], order: [...ORDER], players: [], step: 0, turn: 0, done: false, info: {}, fixed: { order: true, players: true }, rules: { ...RULES } });
 
 // Ergänzt, was älteren gespeicherten Tischen fehlt
@@ -245,7 +264,7 @@ const LOBBY = {
   },
   ready(g, { p, value }, { by }) { own(g, p, by).ready = value === true; },
   rule(g, { what, value }) {
-    if (!['targets', 'auto'].includes(what) || typeof value !== 'boolean') refuse('Ungültige Eingabe.');
+    if (typeof what !== 'string' || !Object.hasOwn(RULES, what) || typeof value !== 'boolean') refuse('Ungültige Eingabe.');
     g.rules[what] = value;
   },
 };

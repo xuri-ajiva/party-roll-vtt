@@ -30,10 +30,12 @@
     <legend>Für diesen Tisch</legend>
     <label><input type="checkbox" id="rule-targets"><span>Wunschwerte<small>Jeder trägt Ziele ein, der Tisch zeigt, was noch fehlt.</small></span></label>
     <label><input type="checkbox" id="rule-auto"><span>Automatisch wählen<small>Ein Knopf am Tisch verteilt die Würfel möglichst gut.</small></span></label>
+    <label><input type="checkbox" id="rule-ghosts"><span>Geister<small>Wer ohne Karte zuschaut, spukt durchsichtig mit herum.</small></span></label>
   </fieldset>
   <div id="cards"></div>
   <div class="lobbyfoot">
     <p id="team"></p>
+    <div id="watch" hidden><span id="watchText"></span> <button id="play">Doch mitspielen</button></div>
     <button id="addCard">Noch eine Karte an diesem Gerät</button>
   </div>
 </main>
@@ -41,6 +43,7 @@
 <div id="game" hidden>
   <header>
     <p id="status" aria-live="polite"></p>
+    <p id="ghosts" hidden></p>
     <div class="tools">
       <button id="prev">Zurück</button>
       <button id="next">Weiter</button>
@@ -50,7 +53,10 @@
       <button class="link">Link kopieren</button>
       <button id="reset">Neu starten</button>
     </div>
-    <div id="seats" hidden></div>
+    <div id="seats" hidden>
+      <label id="ghostField">Du bist ein Geist: Du kannst Teile anheben, aber nichts verändern. <input id="ghostName" maxlength="24" placeholder="Name" aria-label="Name deines Geists" autocomplete="off"></label>
+      <div id="freeSeats"></div>
+    </div>
   </header>
   <div id="view"><div id="stage"></div></div>
   <dialog id="confirm">

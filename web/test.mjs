@@ -1,7 +1,7 @@
 // node --test test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apply as applyAs, newGame, start, canStart, wishes, target, total, at, locKey, piecePos, hit, waiting, luck, compare, demand, upgrade, STATS, Refused } from './public/game.mjs';
+import { GHOST_RANGE, homePos, tether, apply as applyAs, newGame, start, canStart, wishes, target, total, at, locKey, piecePos, hit, waiting, luck, compare, demand, upgrade, STATS, Refused } from './public/game.mjs';
 import { aims, bestBonus, bonusFor, mainStats, plan } from './public/optimizer.mjs';
 
 const seq = vals => { let i = 0; return () => vals[i++ % vals.length]; };
@@ -231,9 +231,9 @@ test('Schalter für Wunschwerte und Automatik', () => {
   const g = newGame();
   apply(g, { t: 'join', ...card, klasse: 'Magier' }, null, 'uA');
   apply(g, { t: 'join', ...card }, null, 'uB');
-  assert.deepEqual(g.rules, { targets: true, auto: false });
+  assert.deepEqual(g.rules, { targets: true, auto: false, ghosts: true });
   assert.throws(() => apply(g, { t: 'rule', what: 'auto', value: true }, null, 'x'), Refused, 'nur mit Karte');
-  for (const op of [{ what: 'x', value: true }, { what: 'auto', value: 1 }, {}]) assert.throws(() => apply(g, { t: 'rule', ...op }), Refused);
+  for (const op of [{ what: 'x', value: true }, { what: 'auto', value: 1 }, { what: 'constructor', value: true }, {}]) assert.throws(() => apply(g, { t: 'rule', ...op }), Refused);
   apply(g, { t: 'rule', what: 'targets', value: false });
   apply(g, { t: 'rule', what: 'auto', value: true });
   assert.throws(() => apply(g, { t: 'target', p: 'A', r: 0, value: '18' }), Refused);
@@ -247,7 +247,18 @@ test('Schalter für Wunschwerte und Automatik', () => {
   assert.deepEqual(aims(g, 'A').map(a => a.main), [false, false, false, true, false, false], 'Automatik geht dann nach der Klasse');
   const old = JSON.parse(JSON.stringify(g));
   delete old.rules;
-  assert.deepEqual(upgrade(old).rules, { targets: true, auto: false });
+  assert.deepEqual(upgrade(old).rules, { targets: true, auto: false, ghosts: true });
+});
+
+test('Geister: Teile finden und nur ein Stück anheben', () => {
+  const g = rolled(3);
+  for (const d of g.pieces) assert.deepEqual(homePos(g, d.id), piecePos(3, d));
+  for (const key of ['c:STR', 'c:INT', 'p:A', 'p:C', 'm:step', 'm:turn']) assert.ok(Number.isFinite(homePos(g, key).x), key);
+  for (const key of ['', 'x', 'c:XXX', 'p:H', 'm:x', 'wZ9']) assert.equal(homePos(g, key), null, key);
+  const home = { x: 5, y: 5 }, far = (x, y) => { const t = tether(home, x, y); return Math.hypot(t.x - 5, t.y - 5); };
+  assert.deepEqual(tether(home, 5, 5), home);
+  assert.ok(Math.abs(far(5, 14) - 9) < 1e-9, 'über eine Bogenlänge frei beweglich');
+  assert.ok(far(20, 5) < far(25, 5) && far(25, 5) < far(90, 60) && far(90, 60) < GHOST_RANGE + 1e-9);
 });
 
 test('ungültige Züge werden abgelehnt und ändern nichts', () => {

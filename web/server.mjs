@@ -6,7 +6,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { extname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { apply, canStart, newGame, Refused, seated, start, target, upgrade, waiting } from './public/game.mjs';
+import { apply, canStart, GHOST_RANGE, homePos, newGame, Refused, seated, start, target, upgrade, waiting } from './public/game.mjs';
 import { plan } from './public/optimizer.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -79,6 +79,16 @@ function checkStart(code, room) {
     if (start(room.game)) changed(code, room);
   }, COUNTDOWN);
   send(room, { t: 'starting', ms: room.startTimer ? COUNTDOWN : 0 });
+}
+
+// Zuschauer spuken als Geister am Tisch. Sie ändern nichts, und was sie anheben, bleibt nah am Original.
+function haunt(room, msg, name) {
+  const g = room.game, client = [...room.clients].find(c => c.id === msg.by), now = Date.now();
+  if (g.phase !== 'play' || !g.rules.ghosts || !client || now - (client.haunted ?? 0) < 30) return;
+  client.haunted = now;
+  const home = msg.key && msg.kx !== null && msg.ky !== null ? homePos(g, msg.key) : null;
+  if (!home || Math.hypot(msg.kx - home.x, msg.ky - home.y) > GHOST_RANGE + 1) msg.key = msg.kx = msg.ky = null;
+  send(room, { ...msg, ghost: true, name: typeof name === 'string' ? name.trim().slice(0, 24) : '' });
 }
 
 // ---------- Automatik: verteilt die restlichen Würfel nach Plan, Zug für Zug ----------
@@ -170,7 +180,9 @@ async function handle(req, res) {
     if (op?.t === 'ptr') { // Mauszeiger und gezogenes Teil, nur Vorschau für die anderen
       const num = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
       const key = typeof op.key === 'string' && op.key.length < 12 ? op.key : null;
-      if (seated(room.game, by)) send(room, { t: 'ptr', by, x: num(op.x), y: num(op.y), key, kx: num(op.kx), ky: num(op.ky) });
+      const msg = { t: 'ptr', by, x: num(op.x), y: num(op.y), key, kx: num(op.kx), ky: num(op.ky) };
+      if (seated(room.game, by)) send(room, msg);
+      else haunt(room, msg, op.name);
       return json(res, 200, {});
     }
     if (op?.t === 'auto') {
