@@ -45,6 +45,13 @@ export function tether(home, x, y) {
   const k = far > GHOST_FREE ? (GHOST_FREE + give * (1 - Math.exp((GHOST_FREE - far) / give))) / far : 1;
   return { x: home.x + dx * k, y: home.y + dy * k };
 }
+// Pfeil als Vorschlag: von einem beweglichen Teil zu einem anderen Teil oder einem freien Feld auf einem Bogen
+export function arrowOk(g, from, to) {
+  const there = key => typeof key === 'string' && !!homePos(g, key);
+  if (!there(from) || g.pieces.find(d => d.id === from)?.locked) return false;
+  if (typeof to === 'string') return to !== from && there(to);
+  return !!to && g.players.includes(to.p) && [0, 1, 2, 3, 4, 5].includes(to.r) && [0, 1, 2, 3].includes(to.c) && !at(g, to.p, to.r, to.c);
+}
 
 // Welches Ziel liegt unter dem Punkt? 'pool', {p, r, c} oder null
 export function hit(n, x, y) {

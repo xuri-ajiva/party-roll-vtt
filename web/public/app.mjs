@@ -1,4 +1,5 @@
 import * as G from './game.mjs';
+import { makeArrows } from './arrows.mjs';
 import { makeGhosts } from './ghosts.mjs';
 import { makeSender, Track } from './live.mjs';
 import { bonusFor } from './optimizer.mjs';
@@ -74,6 +75,10 @@ function onState(game) {
     build(g.n);
     show('game');
     fit();
+    if (canDraw() && !store.get('party-roll-arrow-tip')) {
+      store.set('party-roll-arrow-tip', '1');
+      toast('Tipp: Rechtsklick auf ein Teil und ziehen zeichnet einen Pfeil. Auf dem Handy lang drücken.');
+    }
   }
   render(fresh);
 }
@@ -93,6 +98,8 @@ function connect() {
       refresh();
     }
     else if (m.t === 'ptr' && m.by !== you && g?.phase === 'play') receive(m);
+    else if (m.t === 'arrow' && m.by !== you && g?.phase === 'play') arrows.show(m, colorOf(m.by));
+    else if (m.t === 'unarrow' && m.by !== you) arrows.clearAt(m.key, m.of);
   };
   events.onerror = () => {
     if (!lost) toast('Verbindung verloren. Neuer Versuch läuft.');
@@ -106,7 +113,13 @@ window.onhashchange = open;
 // ---------- Aufbau ----------
 // translate statt left/top: Das verschiebt die Grafikkarte, ohne den Tisch neu zu zeichnen
 const place = (e, x, y) => { e.style.translate = `${+(x * U).toFixed(2)}px ${+(y * U).toFixed(2)}px`; };
-const img = src => Object.assign(new Image(), { src: `img/${src}.svg`, alt: '', draggable: false });
+function img(src) {
+  const e = Object.assign(new Image(), { alt: '', draggable: false });
+  let tries = 0;
+  e.onerror = () => { if (tries++ < 6) setTimeout(() => { e.src = `img/${src}.svg?${tries}`; }, 500 * tries); }; // wackeliges Netz
+  e.src = `img/${src}.svg`;
+  return e;
+}
 function add(tag, cls, x, y, props = {}) {
   const e = Object.assign(document.createElement(tag), { className: cls }, props);
   place(e, x, y);
@@ -141,6 +154,7 @@ function build(n) {
   els = new Map();
   cursors.clear();
   ghosts.clear();
+  arrows.clear();
   tracks.clear();
   drags.clear();
   ui = {};
@@ -335,6 +349,7 @@ function render(first) {
     const pos = G.slotPos(g.n, t.p, t.r, t.c);
     place(ui.glow, pos.x, pos.y);
   }
+  arrows.check();
   showStatus();
   showSeats();
   showLocks();
@@ -421,17 +436,21 @@ const toTable = e => {
 const pointers = new Map();
 let pan = null;
 view.addEventListener('pointerdown', e => {
-  if (!g || e.button || e.target.closest('input, button')) return;
+  if (!g || e.target.closest('input, button')) return;
+  if (e.button === 2) return startArrow(e, e.target.closest('.piece')?.dataset.key);
+  if (e.button) return;
   document.activeElement?.blur();
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   view.setPointerCapture(e.pointerId);
-  if (pointers.size === 2) { if (held) cancelHeld(); pan = null; return; }
+  clearTimeout(pressTimer);
+  if (pointers.size === 2) { if (held) cancelHeld(); endArrow(); pan = null; return; }
   const el = e.target.closest('.piece'), pt = toTable(e);
   const fixed = !!el && !haunting() && !!fixedRow(el.dataset.key); // gesperrte Karten verhalten sich wie der Tisch
   if (el && !fixed && !held && (g.players.some(owns) || haunting())) {
     const key = el.dataset.key, pos = home(key);
     held = { key, el, id: e.pointerId, dx: pt.x - pos.x, dy: pt.y - pos.y, sx: e.clientX, sy: e.clientY, moving: false, ghost: haunting(), from: isDie(key) ? G.locKey(dieOf(key)) : undefined };
   } else if (!held) pan = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, fixed };
+  if (el && e.pointerType === 'touch') pressTimer = setTimeout(longPress, 450, e, el.dataset.key);
 });
 view.addEventListener('pointermove', e => {
   const prev = pointers.get(e.pointerId), now = { x: e.clientX, y: e.clientY };
@@ -447,6 +466,7 @@ view.addEventListener('pointermove', e => {
     if (!held.moving) {
       held.moving = true;
       select(null);
+      clearArrows(held.key);
       if (!held.ghost) { held.el.classList.add('held'); held.el.style.zIndex = 999; }
     }
     const pt = toTable(e);
@@ -504,6 +524,11 @@ async function up(e) {
   const pt = toTable(e);
   if (held?.id === e.pointerId) {
     const h = held;
+    if (!h.moving && !sel && e.type === 'pointerup') { // Klick auf den Pfeil, auch wenn darunter ein anderes Teil liegt
+      const line = !arrows.touching(h.key, haunting() ? you : undefined) && arrows.at(pt.x, pt.y, haunting() ? you : undefined);
+      if (line) { held = null; return clearArrows(line.from, line.by); }
+    }
+    if (!h.moving) clearArrows(h.key);
     if (h.ghost) return letGo();
     if (e.type === 'pointercancel') return cancelHeld();
     if (!h.moving) { // angetippt: auswählen oder den gewählten Würfel auf dieses Feld setzen
@@ -522,11 +547,81 @@ async function up(e) {
     if (held === h) held = null;
     render();
   } else if (pan?.id === e.pointerId) {
-    if (!pan.moved && !sel && pan.fixed) toast('Die Reihenfolge ist gesperrt. Das Schloss daneben öffnet sie.');
+    const hit = !pan.moved && !sel && e.type === 'pointerup' && arrows.at(pt.x, pt.y, haunting() ? you : undefined);
+    if (hit) clearArrows(hit.from, hit.by);
+    else if (!pan.moved && !sel && pan.fixed) toast('Die Reihenfolge ist gesperrt. Das Schloss daneben öffnet sie.');
     if (!pan.moved && sel && e.type === 'pointerup') { const k = sel; select(null); drop(k, pt.x - .5, pt.y - .5, pt.x, pt.y); }
     pan = null;
   }
 }
+// ---------- Pfeile: mit der rechten Maustaste oder nach langem Drücken ----------
+const arrows = makeArrows({
+  stage, unit: U,
+  center(to) {
+    if (typeof to === 'object') { // Feld: gilt nur, solange es frei ist
+      if (!g.players.includes(to.p) || G.at(g, to.p, to.r, to.c)) return null;
+      const s = G.slotPos(g.n, to.p, to.r, to.c);
+      return { x: s.x + .5, y: s.y + .5 };
+    }
+    const e = els.get(to), pos = e && home(to);
+    return pos && { x: pos.x + e.offsetWidth / U / 2, y: pos.y + e.offsetHeight / U / 2 };
+  },
+});
+const canDraw = () => g.phase === 'play' && (g.players.some(owns) || haunting());
+const colorOf = by => COLORS[cardOf(by)];
+function clearArrows(key, of = haunting() ? you : undefined) {
+  if (!arrows.touching(key, of)) return;
+  arrows.clearAt(key, of);
+  post(`api/rooms/${code}`, { t: 'unarrow', key, of }).catch(() => {});
+}
+let drawing = null, pressTimer;
+function startArrow(e, key) {
+  if (drawing || held?.moving || !key || !canDraw() || dieOf(key)?.locked) return;
+  view.setPointerCapture(e.pointerId);
+  drawing = { key, id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false, to: null };
+}
+function longPress(e, key) {
+  if (pointers.size !== 1 || held?.moving || pan?.moved || !canDraw()) return;
+  held = pan = null;
+  startArrow(e, key);
+  if (!drawing) return;
+  drawing.touch = true;
+  navigator.vibrate?.(15);
+  els.get(key)?.classList.add('sel');
+}
+function endArrow() {
+  clearTimeout(pressTimer);
+  drawing = null;
+  arrows.endPreview();
+}
+view.addEventListener('pointermove', e => {
+  if (drawing?.id !== e.pointerId) return;
+  if (!drawing.moved && Math.hypot(e.clientX - drawing.sx, e.clientY - drawing.sy) < 6) return;
+  drawing.moved = true;
+  const pt = toTable(e), over = document.elementFromPoint(e.clientX, e.clientY)?.closest('.piece')?.dataset.key, slot = G.hit(g.n, pt.x, pt.y);
+  const to = over ?? (slot?.p ? slot : null);
+  drawing.to = G.arrowOk(g, drawing.key, to) ? to : null;
+  arrows.preview(drawing.key, drawing.to, pt, colorOf(you));
+});
+function finishArrow(e) {
+  if (drawing?.id !== e.pointerId) return;
+  const { key, to, moved, touch } = drawing;
+  endArrow();
+  select(null);
+  if (e.type === 'pointercancel') return;
+  if (!moved) { // nur geklickt: Pfeile an diesem Teil weg, auf dem Handy wie Antippen
+    clearArrows(key);
+    if (touch && !haunting() && !fixedRow(key)) select(key);
+  } else if (to && arrows.has(you, key, to)) clearArrows(key, you); // derselbe Pfeil noch einmal nimmt ihn zurück
+  else if (to && G.arrowOk(g, key, to)) {
+    arrows.show({ by: you, from: key, to }, colorOf(you));
+    post(`api/rooms/${code}`, { t: 'arrow', from: key, to }).catch(() => {});
+  }
+}
+view.addEventListener('pointerup', finishArrow);
+view.addEventListener('pointercancel', finishArrow);
+view.addEventListener('contextmenu', e => { if (!e.target.closest('input')) e.preventDefault(); });
+
 view.addEventListener('pointerup', up);
 view.addEventListener('pointercancel', up);
 view.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0015)), e.clientX, e.clientY); }, { passive: false });
@@ -563,6 +658,10 @@ function release(key, wait = 0) { // Teil kehrt zurück, falls es nicht gerade a
   drag.timer = setTimeout(() => { if (drags.get(key) === drag) { drags.delete(key); if (g?.phase === 'play') render(); } }, wait);
 }
 function dropOffline() { for (const [key, { by }] of drags) if (!online.has(by)) release(key); }
+function cardOf(by) { // Karte eines Geräts, bei mehreren die, die gerade dran ist
+  const cards = g.players.filter(p => g.info[p].owner === by);
+  return cards.includes(g.players[g.turn]) ? g.players[g.turn] : cards[0];
+}
 function remotePointer({ by, x, y, key, kx, ky, at }) {
   const e = els.get(key), rest = e && home(key);
   // Passt der Ruheplatz nicht mehr, wurde das Teil inzwischen abgelegt
@@ -580,7 +679,7 @@ function remotePointer({ by, x, y, key, kx, ky, at }) {
     clearTimeout(d.timer);
     d.timer = setTimeout(release, 15000, key);
   }
-  const cards = g.players.filter(p => g.info[p].owner === by), p = cards.includes(g.players[g.turn]) ? g.players[g.turn] : cards[0];
+  const p = cardOf(by);
   if (!p) return;
   let c = cursors.get(by);
   if (!c) {

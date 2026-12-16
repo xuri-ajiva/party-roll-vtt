@@ -6,7 +6,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { extname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { apply, canStart, GHOST_RANGE, homePos, newGame, Refused, seated, start, target, upgrade, waiting } from './public/game.mjs';
+import { apply, arrowOk, canStart, GHOST_RANGE, homePos, newGame, Refused, seated, start, target, upgrade, waiting } from './public/game.mjs';
 import { plan } from './public/optimizer.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -89,6 +89,21 @@ function haunt(room, msg, name) {
   const home = msg.key ? homePos(g, msg.key) : null;
   if (!home || msg.path.some(p => Math.hypot(p[3] - home.x, p[4] - home.y) > GHOST_RANGE + 1)) msg.key = null;
   send(room, { ...msg, ghost: true, name: typeof name === 'string' ? name.trim().slice(0, 24) : '' });
+}
+
+// Pfeile sind wie Zeiger nur Anzeige und werden nicht gespeichert. Geister räumen nur ihre eigenen weg.
+function arrow(room, by, op) {
+  const g = room.game, client = [...room.clients].find(c => c.id === by), ghost = !seated(g, by), now = Date.now();
+  if (g.phase !== 'play' || !client || (ghost && !g.rules.ghosts)) return;
+  if (op.t === 'unarrow') {
+    if (typeof op.key !== 'string' || !homePos(g, op.key)) return;
+    const of = ghost ? by : /^[0-9a-f]{12}$/.exec(op.of)?.[0];
+    return send(room, { t: 'unarrow', by, key: op.key, of });
+  }
+  if (!arrowOk(g, op.from, op.to) || now - (client.drew ?? 0) < 100) return;
+  client.drew = now;
+  const { from, to } = op;
+  send(room, { t: 'arrow', by, from, to: typeof to === 'string' ? to : { p: to.p, r: to.r, c: to.c } });
 }
 
 // ---------- Automatik: verteilt die restlichen Würfel nach Plan, Zug für Zug ----------
@@ -188,6 +203,7 @@ async function handle(req, res) {
       else haunt(room, msg, op.name);
       return json(res, 200, {});
     }
+    if (op?.t === 'arrow' || op?.t === 'unarrow') { arrow(room, by, op); return json(res, 200, {}); }
     if (op?.t === 'auto') {
       if (!seated(room.game, by)) throw new Refused('Du schaust nur zu.');
       if (op.value === true) startAuto(code, room, by);

@@ -78,7 +78,7 @@ header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; pad
 #ghostName::placeholder { color: var(--muted); }
 #ghosts { margin: 0; color: var(--muted); }
 .tools .gap { width: 12px; }
-#view { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+#view { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #view.pan { cursor: grabbing; }
 #stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 #stage > * { position: absolute; left: 0; top: 0; }
@@ -144,6 +144,14 @@ header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; pad
 .slim .ghostly.spieler { width: 200px; }
 .ghostly.fading { opacity: 0; scale: 1; transition: translate .25s ease-in, opacity .3s, scale .25s; }
 .cursor.gone { opacity: 0; }
+.arrow { --c: #e8f3f5; z-index: 950; height: 80px; overflow: visible; pointer-events: none; transform-origin: 0 50%; opacity: .9; transition: opacity .3s; }
+.arrow path { fill: var(--c); stroke: #fff; stroke-width: 5; stroke-linejoin: round; }
+.arrow.pale { opacity: .75; }
+.arrow.pale path { stroke: #29434c; }
+.arrow.loose { opacity: .4; }
+.arrow.drawn { animation: draw .3s ease-out; }
+.arrow.fading { opacity: 0; }
+@keyframes draw { from { clip-path: inset(-10px 100% -10px -10px); } to { clip-path: inset(-10px); } }
 .cursor svg { display: block; }
 .cursor span { position: absolute; left: 18px; top: 20px; padding: 1px 8px; border-radius: 8px; background: var(--c); color: #fff; font-size: 14px; line-height: 20px; white-space: nowrap; }
 #glow { width: 100px; height: 100px; border: 6px solid var(--amber); border-radius: 18px; pointer-events: none; box-shadow: 0 0 0 5px var(--ink); }

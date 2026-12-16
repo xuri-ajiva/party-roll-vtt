@@ -1,7 +1,7 @@
 // node --test test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GHOST_RANGE, homePos, tether, apply as applyAs, newGame, start, canStart, wishes, target, total, at, locKey, piecePos, hit, waiting, luck, compare, demand, upgrade, STATS, Refused } from './public/game.mjs';
+import { arrowOk, GHOST_RANGE, homePos, tether, apply as applyAs, newGame, start, canStart, wishes, target, total, at, locKey, piecePos, hit, waiting, luck, compare, demand, upgrade, STATS, Refused } from './public/game.mjs';
 import { aims, bestBonus, bonusFor, mainStats, plan } from './public/optimizer.mjs';
 
 import { Track } from './public/live.mjs';
@@ -261,6 +261,14 @@ test('Geister: Teile finden und nur ein Stück anheben', () => {
   assert.deepEqual(tether(home, 5, 5), home);
   assert.ok(Math.abs(far(5, 14) - 9) < 1e-9, 'über eine Bogenlänge frei beweglich');
   assert.ok(far(20, 5) < far(25, 5) && far(25, 5) < far(90, 60) && far(90, 60) < GHOST_RANGE + 1e-9);
+});
+
+test('Pfeile gehen von beweglichen Teilen zu Teilen oder freien Feldern', () => {
+  const g = rolled(3), die = pool(g)[0].id, coin = at(g, 'A', 0, 0).id, locked = g.pieces.find(d => d.locked).id, before = JSON.stringify(g);
+  for (const [from, to] of [[die, coin], [die, { p: 'B', r: 5, c: 3 }], [coin, die], ['c:STR', 'c:DEX'], ['p:A', 'p:B'], [die, 'c:STR']]) assert.ok(arrowOk(g, from, to), `${from} ${JSON.stringify(to)}`);
+  for (const [from, to] of [[die, die], [die, null], [die, undefined], [die, 'x'], ['x', die], [null, die], [{}, die], [die, {}], [die, []], [locked, coin],
+    [die, { p: 'H', r: 0, c: 2 }], [die, { p: 'A', r: 6, c: 2 }], [die, { p: 'A', r: '0', c: 2 }], [die, { p: 'A', r: 0, c: 0 }]]) assert.ok(!arrowOk(g, from, to), `${JSON.stringify(from)} ${JSON.stringify(to)}`);
+  assert.equal(JSON.stringify(g), before);
 });
 
 test('Bewegungen laufen auch bei langsamer, ungleichmäßiger Leitung gleichmäßig', () => {

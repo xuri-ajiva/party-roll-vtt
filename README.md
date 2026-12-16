@@ -28,7 +28,8 @@ Dann <http://localhost:8080> öffnen, auf „Tisch öffnen“ klicken und den Li
 - **Lobby:** Jeder füllt seine Karte mit Name, Klasse und Wunschwerten aus. Sind alle bereit, geht es los.
 - **Schalter in der Lobby:** Ihr entscheidet pro Tisch, ob es Wunschwerte gibt (an), ob automatisch gewählt werden darf (aus) und ob Geister erlaubt sind (an).
 - **Am Tisch:** Würfel ziehen oder antippen, auch auf dem Handy. Die Mauszeiger der anderen sind live zu sehen.
-- **Geister:** Wer den Link ohne eigene Karte öffnet, spukt als Geist mit. Er hat einen durchsichtigen Zeiger und kann blasse Kopien der Würfel anheben, aber nichts verändern.
+- **Geister:** Wer den Link ohne eigene Karte öffnet, spukt als Geist mit. Er hat einen durchsichtigen Zeiger und kann blasse Kopien der Würfel anheben und Pfeile zeichnen, aber nichts verändern.
+- **Pfeile:** Rechtsklick auf ein Teil (auf dem Handy lang drücken) und zu einem anderen Teil oder freien Feld ziehen. Den Pfeil sehen alle. Er verschwindet nach 15 Sekunden, beim Anklicken oder sobald sich eines der Teile bewegt.
 - **Hilfen:** Die Seite zeigt, ob deine Ziele noch erreichbar sind, ob der Pool für alle reicht und wie viel Glück jeder hatte.
 - **Automatisch wählen:** Wenn ihr es in der Lobby einschaltet, verteilt die Seite den Pool selbst, Zug für Zug und so, dass möglichst alle Wünsche aufgehen. Dabei rechnet sie ein, dass jeder +2 und +1 frei auf zwei Werte legen darf, und zieht Hauptwerte Richtung 18.
 - **Verbindung weg?** Die Karte bleibt erhalten. Bis jemand zurück ist, können die anderen für ihn weiterspielen.
